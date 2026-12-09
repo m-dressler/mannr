@@ -190,8 +190,6 @@ onDomReady(async () => {
   const container = document.getElementById("transactions-list");
   if (!container) return;
 
-  const BANK_METADATA = BANK_METADATA_RAW as unknown as BankMetadata;
-
   let offset = 0;
   const limit = 20;
   let loading = false;
