@@ -21,6 +21,17 @@ export const isSessionDueForRenewal = (iat: number, now: number): boolean =>
   now / 1000 - iat >= SESSION_RENEW_AFTER_SECONDS;
 
 /**
+ * Whether a session issued at `iat` (epoch seconds, as in a JWT) was revoked
+ * by the user logging out everywhere at `sessionsValidAfter` (epoch ms, or
+ * `null` if they never did). A session from the very second of the logout
+ * counts as revoked: `iat` can't tell whether it came before or after.
+ */
+export const isSessionRevoked = (
+  iat: number,
+  sessionsValidAfter: number | null,
+): boolean => sessionsValidAfter !== null && iat * 1000 < sessionsValidAfter;
+
+/**
  * Signs a session token and returns the `Set-Cookie` value carrying it. The
  * token's expiry and the cookie's lifetime come from the same number here,
  * so they can't drift apart between logging in and renewing.

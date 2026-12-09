@@ -17,7 +17,11 @@ CREATE TABLE IF NOT EXISTS users (
     -- Login streak: visits each 23–48h after the previous counted one;
     -- streak_at = epoch ms of the visit that last advanced it
     streak_days INTEGER NOT NULL DEFAULT 0,
-    streak_at INTEGER
+    streak_at INTEGER,
+
+    -- "Log out everywhere": sessions issued before this epoch ms are
+    -- rejected; NULL = never logged out everywhere
+    sessions_valid_after INTEGER
 );
 
 -- Indexes for performance

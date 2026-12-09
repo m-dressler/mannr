@@ -4,6 +4,7 @@ import { createSessionCookie } from "./cookie.ts";
 import {
   createSession,
   isSessionDueForRenewal,
+  isSessionRevoked,
   SESSION_RENEW_AFTER_SECONDS,
   withSessionCookie,
 } from "./session.ts";
@@ -94,4 +95,21 @@ Deno.test("withSessionCookie: a session the handler set or cleared itself wins",
   const response = withSessionCookie(original, "session=renewed");
 
   assertEquals(response.headers.getSetCookie(), [cleared]);
+});
+
+Deno.test("isSessionRevoked: sessions stand while the user never logged out everywhere", () => {
+  assertEquals(isSessionRevoked(T, null), false);
+});
+
+Deno.test("isSessionRevoked: logging out everywhere revokes sessions issued before", () => {
+  assertEquals(isSessionRevoked(T, (T + 60) * 1000), true);
+});
+
+Deno.test("isSessionRevoked: sessions issued in the second of the logout are revoked too", () => {
+  // `iat` is whole seconds: a session renewed elsewhere in that second must go
+  assertEquals(isSessionRevoked(T, T * 1000 + 500), true);
+});
+
+Deno.test("isSessionRevoked: logging in again after logging out everywhere works", () => {
+  assertEquals(isSessionRevoked(T + 60, T * 1000), false);
 });

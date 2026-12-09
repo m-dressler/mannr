@@ -2,6 +2,7 @@ import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
 import {
   createSession,
   isSessionDueForRenewal,
+  isSessionRevoked,
   withSessionCookie,
 } from "@lib/server/session.ts";
 import { recordStreakVisit } from "@lib/server/streak.ts";
@@ -40,21 +41,27 @@ export const onRequest: PagesFunction<Env> = async ({
     });
   }
 
+  // Tokens always carry `iat`; one without counts as ancient, so it's revoked
+  // by any logout and renewed at once
+  const issuedAt = verifyResult.payload.iat ?? 0;
+
   // The JWT carries the roles snapshot from sign-in time. Re-read from DB so
   // promotion/demotion/ban takes effect on the next request instead of
   // requiring the user to re-login.
   const live = await env.DB.prepare(
-    `SELECT roles, banned_at, streak_days, streak_at
+    `SELECT roles, banned_at, streak_days, streak_at, sessions_valid_after
        FROM users WHERE id = ?`,
   ).bind(verifyResult.payload.userId).first<{
     roles: number;
     banned_at: number | null;
     streak_days: number;
     streak_at: number | null;
+    sessions_valid_after: number | null;
   }>();
 
-  if (!live) {
-    // Account vanished — drop the session and bounce back to login
+  if (!live || isSessionRevoked(issuedAt, live.sessions_valid_after)) {
+    // Account vanished or logged out everywhere — drop the session and
+    // bounce back to login
     return new Response(null, {
       status: 302,
       headers: {
@@ -102,9 +109,8 @@ export const onRequest: PagesFunction<Env> = async ({
   // Pass the fresh roles (and JWT defaults) downstream
   data.token = { ...verifyResult.payload, roles: live.roles };
 
-  // Slide the session forward so it only expires after a long absence. Tokens
-  // always carry `iat`; one without counts as ancient and is renewed at once.
-  const response = isSessionDueForRenewal(verifyResult.payload.iat ?? 0, now)
+  // Slide the session forward so it only expires after a long absence
+  const response = isSessionDueForRenewal(issuedAt, now)
     ? withSessionCookie(
       await next(),
       await createSession(env.APP_SECRET, {
