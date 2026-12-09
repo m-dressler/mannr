@@ -6,15 +6,36 @@ import {
 import type { Statement } from "../streak.ts";
 
 /**
- * Selects transactions (as `t`) the way members see them: the columns of
- * {@link Transaction} (never `client_key`, which only its creator knows), the
- * vouch count, and the first names of everyone involved. Append a `WHERE`.
+ * The `transactions` columns every member may see: those of
+ * {@link Transaction} and the vouch count, never `client_key`, which only
+ * its creator knows
+ */
+export const TRANSACTION_COLUMNS = [
+  "id",
+  "recipient_user_id",
+  "delta",
+  "reason",
+  "transaction_type",
+  "sender_user_id",
+  "created_by_user_id",
+  "created_at",
+  "status",
+  "required_vouches",
+  "revoked_by_user_id",
+  "revoked_at",
+  "revoke_reason",
+  "vouch_count",
+] as const satisfies ReadonlyArray<
+  keyof Transaction | "vouch_count"
+>;
+
+/**
+ * Selects transactions (as `t`) the way members see them: the
+ * {@link TRANSACTION_COLUMNS} and the first names of everyone involved.
+ * Append a `WHERE`.
  */
 export const TRANSACTION_VIEW_SQL = `
-  SELECT t.id, t.recipient_user_id, t.delta, t.reason, t.transaction_type,
-         t.sender_user_id, t.created_by_user_id, t.created_at, t.status,
-         t.required_vouches, t.revoked_by_user_id, t.revoked_at,
-         t.revoke_reason, t.vouch_count,
+  SELECT ${TRANSACTION_COLUMNS.map((column) => `t.${column}`).join(", ")},
          creator.first_name AS creator_first_name,
          sender.first_name AS sender_first_name,
          recipient.first_name AS recipient_first_name

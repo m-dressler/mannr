@@ -14,7 +14,7 @@ import type {
 import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
-import { UserInfo } from "../../me/+fn.ts";
+import type { UserInfo } from "@lib/server/viewer.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";

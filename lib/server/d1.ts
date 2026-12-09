@@ -10,3 +10,17 @@
  */
 export const wroteOneRow = (result: { results: unknown[] }): boolean =>
   result.results.length === 1;
+
+/**
+ * `value` written as a SQL integer literal, for statements that can't take
+ * it as a bound parameter: the local dev server's D1 `batch()` (cf-page
+ * 0.8.9) drops parameters, while production's doesn't. Only a safe
+ * non-negative integer is written, so the literal can never be anything but
+ * a number; anything else throws a `RangeError`.
+ */
+export const sqlInteger = (value: number): string => {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`Not a safe non-negative integer: ${value}`);
+  }
+  return String(value);
+};

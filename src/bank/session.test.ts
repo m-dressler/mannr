@@ -5,7 +5,7 @@ import {
   clearSession,
   SESSION_RENEW_AFTER_SECONDS,
 } from "@lib/server/session.ts";
-import { SCHEMA_SQL } from "@lib/server/testing/d1.ts";
+import { fakeD1, globalVersion, setupDb } from "@lib/server/testing/d1.ts";
 import {
   createToken,
   SESSION_TOKEN_AGE_DAYS,
@@ -15,7 +15,7 @@ import {
 } from "@lib/server/token.ts";
 import { assert, assertEquals } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { onRequest as middleware } from "./+middleware.ts";
 import type { BankData } from "./+types.ts";
 import { onRequestGet as loginWithLink } from "./login/token/+fn.ts";
@@ -37,24 +37,6 @@ const LIVE_VERSION = 1;
 const CLEARED = [...clearSession("mannr.org")];
 /** The viewer hint naming {@link SUBJECT} at {@link LIVE_VERSION} */
 const VIEWER = `${SUBJECT.userId}.${LIVE_VERSION}`;
-
-/**
- * A D1 binding over in-memory SQLite. It covers only the calls the handlers
- * under test make: `prepare(…).bind(…)` then `first()` or `run()`.
- */
-const fakeD1 = (db: DatabaseSync) => {
-  const statement = (sql: string, params: SQLInputValue[]) => ({
-    bind: (...values: SQLInputValue[]) => statement(sql, values),
-    first: () => Promise.resolve(db.prepare(sql).get(...params) ?? null),
-    run: () =>
-      Promise.resolve({
-        success: true,
-        results: [],
-        meta: { changes: Number(db.prepare(sql).run(...params).changes) },
-      }),
-  });
-  return { prepare: (sql: string) => statement(sql, []) };
-};
 
 /** A KV binding over a `Map`, covering only `get`, `put` and `delete` */
 const fakeKV = () => {
@@ -82,8 +64,7 @@ const fakeKV = () => {
  * fails these tests with a `TypeError` rather than at compile time.
  */
 const setup = () => {
-  const db = new DatabaseSync(":memory:");
-  db.exec(SCHEMA_SQL);
+  const db = setupDb();
   db.prepare(
     `INSERT INTO users (id, created_at, email, first_name, last_name, roles,
                         referrer, streak_days, streak_at, session_version)
@@ -140,17 +121,27 @@ const sessionToken = (sessionVersion: number, iat = NOW) =>
   );
 
 /**
- * Calls the `/bank` middleware for `/bank/me` with `token` as the session
- * and `viewer` as the viewer hint, which is left out if `null`
+ * Calls the `/bank` middleware for `path` (`/bank/me` by default) with
+ * `token` as the session and `viewer` as the viewer hint, which is left out
+ * if `null`, adding `headers`. The handler behind it answers with `respond`.
+ * Yields the middleware's response, how often it called the handler and the
+ * `data` it handed the handler.
  */
 const visit = async (
   env: ReturnType<typeof setup>["env"],
   token: string,
   viewer: string | null = VIEWER,
+  { path = "/bank/me", headers = {}, respond = () => new Response("ok") }: {
+    path?: string;
+    headers?: Record<string, string>;
+    respond?: () => Response;
+  } = {},
 ) => {
   const nextCalls: Request[] = [];
-  const request = new Request(`${ORIGIN}/bank/me`, {
+  const data: Record<string, unknown> = {};
+  const request = new Request(`${ORIGIN}${path}`, {
     headers: {
+      ...headers,
       Cookie: viewer === null
         ? `session=${token}`
         : `session=${token}; bank_viewer=${viewer}`,
@@ -159,13 +150,13 @@ const visit = async (
   const response = await middleware(context({
     request,
     env,
-    data: {},
+    data,
     next: () => {
       nextCalls.push(request);
-      return Promise.resolve(new Response("ok"));
+      return Promise.resolve(respond());
     },
   }));
-  return { response, nextCalls: nextCalls.length };
+  return { response, nextCalls: nextCalls.length, data };
 };
 
 /**
@@ -263,6 +254,206 @@ Deno.test("middleware: a viewer hint naming someone else is replaced", async () 
   );
 
   assertEquals(setCookies(response).viewer, VIEWER);
+});
+
+Deno.test("middleware: passes on the sync version it read with the viewer's row", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+
+  const { data } = await visit(env, await sessionToken(LIVE_VERSION));
+
+  assertEquals(data.visit, { syncVersion: globalVersion(db), streakReward: 0 });
+});
+
+/**
+ * Sets the subject's streak to `days`, last counted a day before
+ * {@link NOW}, so a visit at {@link NOW} extends it
+ */
+const setStreakOfYesterday = (db: DatabaseSync, days: number) =>
+  db.prepare("UPDATE users SET streak_days = ?, streak_at = ? WHERE id = ?")
+    .run(days, NOW - 25 * 3600_000, SUBJECT.userId);
+
+Deno.test("middleware: a visit extending the streak passes on no sync version to trust", async () => {
+  // Its own write moved the global version past the one it read
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setStreakOfYesterday(db, 1);
+  const before = globalVersion(db);
+
+  const { data } = await visit(env, await sessionToken(LIVE_VERSION));
+
+  assertEquals(data.visit, { syncVersion: null, streakReward: 0 });
+  assert(globalVersion(db) > before);
+});
+
+Deno.test("middleware: a fetch that pays a streak reward passes the reward on", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setStreakOfYesterday(db, 2);
+
+  const { response, nextCalls, data } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+  );
+
+  assertEquals([response.status, nextCalls], [200, 1]);
+  assertEquals(data.visit, { syncVersion: null, streakReward: 5 });
+});
+
+Deno.test("middleware: a navigation that pays a streak reward reloads with the toast", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setStreakOfYesterday(db, 2);
+
+  const { response, nextCalls } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    VIEWER,
+    { headers: { "Sec-Fetch-Mode": "navigate" } },
+  );
+
+  assertEquals([response.status, nextCalls], [303, 0]);
+  assertEquals(
+    response.headers.get("Location"),
+    `${ORIGIN}/bank/me?toast=streak_reward`,
+  );
+});
+
+/** Bans {@link SUBJECT} */
+const ban = (db: DatabaseSync) =>
+  db.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
+    .run(NOW / 1000, SUBJECT.userId);
+
+Deno.test("middleware: a banned viewer's fetch for JSON is answered 403 { banned: true }", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  ban(db);
+
+  const { response, nextCalls } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    VIEWER,
+    { headers: { Accept: "application/json" } },
+  );
+
+  assertEquals([response.status, nextCalls], [403, 0]);
+  assertEquals(await response.json(), { banned: true });
+});
+
+Deno.test("middleware: a banned viewer's API request is answered in JSON, whatever it accepts", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  ban(db);
+
+  const { response } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    VIEWER,
+    { path: "/bank/api/sync" },
+  );
+
+  assertEquals(response.status, 403);
+  assertEquals(await response.json(), { banned: true });
+});
+
+Deno.test("middleware: a banned viewer's navigation gets the banned page", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  ban(db);
+  const BANNED_PAGE = "<h1>Banned</h1>";
+  const requested: string[] = [];
+  const assets = {
+    fetch: (url: string | URL | Request) => {
+      requested.push(String(url));
+      return Promise.resolve(new Response(BANNED_PAGE));
+    },
+  };
+
+  const { response, nextCalls } = await visit(
+    { ...env, ASSETS: assets },
+    await sessionToken(LIVE_VERSION),
+    VIEWER,
+    { headers: { "Sec-Fetch-Mode": "navigate" } },
+  );
+
+  assertEquals([response.status, nextCalls], [403, 0]);
+  assertEquals(requested, [`${ORIGIN}/bank/banned/`]);
+  assertEquals(
+    response.headers.get("Content-Type"),
+    "text/html;charset=utf-8",
+  );
+  assertEquals(await response.text(), BANNED_PAGE);
+});
+
+Deno.test("middleware: JSON is kept from caches unless its handler says how", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const token = await sessionToken(LIVE_VERSION);
+
+  const plain = await visit(env, token, VIEWER, {
+    respond: () => Response.json({}),
+  });
+  const own = await visit(env, token, VIEWER, {
+    respond: () =>
+      Response.json({}, { headers: { "Cache-Control": "private, no-store" } }),
+  });
+
+  assertEquals(plain.response.headers.get("Cache-Control"), "no-store");
+  assertEquals(own.response.headers.get("Cache-Control"), "private, no-store");
+});
+
+/** Asks the sync API with `token` as the session, as a page's script would */
+const callApi = (env: ReturnType<typeof setup>["env"], token: string) =>
+  visit(env, token, VIEWER, {
+    path: "/bank/api/sync",
+    headers: { Accept: "application/json" },
+  });
+
+Deno.test("middleware: an API request without a session is answered 401, not redirected", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+
+  const { response, nextCalls } = await callApi(env, "");
+
+  assertEquals([response.status, nextCalls], [401, 0]);
+  assertEquals(await response.json(), { loggedOut: true });
+  assertEquals(response.headers.get("Location"), null);
+});
+
+Deno.test("middleware: an API request with an invalid, revoked or orphaned session is answered 401 and clears it", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const orphaned = await createToken(
+    SECRET,
+    SESSION_TOKEN_AGE_DAYS * 86_400,
+    { ...SUBJECT, userId: 404, sessionVersion: 0 },
+    NOW,
+  );
+
+  for (
+    const [name, token] of [
+      ["invalid", "not-a-jwt"],
+      ["revoked", await sessionToken(LIVE_VERSION - 1)],
+      ["orphaned", orphaned],
+    ]
+  ) {
+    const { response, nextCalls } = await callApi(env, token);
+
+    assertEquals([response.status, nextCalls], [401, 0], name);
+    assertEquals(await response.json(), { loggedOut: true }, name);
+    assertEquals(response.headers.get("Location"), null, name);
+    assertEquals(response.headers.getSetCookie(), CLEARED, name);
+  }
+});
+
+Deno.test("middleware: a page without a session is still redirected to login", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+
+  const { response } = await visit(env, "", null);
+
+  assertEquals(response.status, 302);
+  assertEquals(response.headers.get("Location"), "/bank/login");
 });
 
 /** Calls the magic-link route with a fresh link for {@link SUBJECT} at `sessionVersion` */

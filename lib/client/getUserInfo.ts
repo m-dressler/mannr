@@ -7,7 +7,7 @@ import {
   readViewerKey,
   viewerUserId,
 } from "@lib/common/profileCache.ts";
-import type { UserInfo } from "@src/bank/me/+fn.ts";
+import type { UserInfo } from "@lib/server/viewer.ts";
 
 /**
  * The viewer hint this page was rendered under. Pressing Back after logging
