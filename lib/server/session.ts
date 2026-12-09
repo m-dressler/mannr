@@ -21,15 +21,17 @@ export const isSessionDueForRenewal = (iat: number, now: number): boolean =>
   now / 1000 - iat >= SESSION_RENEW_AFTER_SECONDS;
 
 /**
- * Whether a session issued at `iat` (epoch seconds, as in a JWT) was revoked
- * by the user logging out everywhere at `sessionsValidAfter` (epoch ms, or
- * `null` if they never did). A session from the very second of the logout
- * counts as revoked: `iat` can't tell whether it came before or after.
+ * Whether a token minted at `tokenVersion` was voided by the user logging
+ * out everywhere, which bumped their `session_version` to `liveVersion`.
+ * Comparing versions rather than times means a renewal that read the user
+ * before the logout stays revoked however late it's signed. Tokens from
+ * before versions existed carry none and count as version 0, so they
+ * survive the deploy but not the next logout everywhere.
  */
 export const isSessionRevoked = (
-  iat: number,
-  sessionsValidAfter: number | null,
-): boolean => sessionsValidAfter !== null && iat * 1000 < sessionsValidAfter;
+  tokenVersion: number | undefined,
+  liveVersion: number,
+): boolean => (tokenVersion ?? 0) !== liveVersion;
 
 /** Lifetime of a session token and its cookie, in seconds */
 const SESSION_LIFETIME_SECONDS = SESSION_TOKEN_AGE_DAYS * 24 * 3600;

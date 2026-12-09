@@ -16,7 +16,7 @@ import { SESSION_TOKEN_AGE_DAYS } from "./token.ts";
 const T = Date.UTC(2026, 11, 9, 12) / 1000;
 /** A throwaway HS256 key, base64-encoded like `APP_SECRET` */
 const SECRET = btoa("a".repeat(32));
-const PAYLOAD = { email: "a@b.c", userId: 2, roles: 7 };
+const PAYLOAD = { email: "a@b.c", userId: 2, roles: 7, sessionVersion: 3 };
 
 /**
  * The claims of the session token in a `Set-Cookie` value. The signature is
@@ -81,11 +81,13 @@ Deno.test("createSession: an instant mid-second is issued at that whole second",
   });
 });
 
-Deno.test("createSession: the token carries the user's identity and roles", async () => {
+Deno.test("createSession: the token carries the user's identity, roles and session version", async () => {
   const setCookie = await createSession(SECRET, PAYLOAD, "mannr.org", T * 1000);
-  const { email, userId, roles } = await sessionClaims(setCookie);
+  const { email, userId, roles, sessionVersion } = await sessionClaims(
+    setCookie,
+  );
 
-  assertEquals({ email, userId, roles }, PAYLOAD);
+  assertEquals({ email, userId, roles, sessionVersion }, PAYLOAD);
 });
 
 Deno.test("withSessionCookie: sets the session cookie, keeping the rest of the response", async () => {
@@ -126,19 +128,25 @@ Deno.test("withSessionCookie: a session the handler set or cleared itself wins",
   assertEquals(response.headers.getSetCookie(), [cleared]);
 });
 
-Deno.test("isSessionRevoked: sessions stand while the user never logged out everywhere", () => {
-  assertEquals(isSessionRevoked(T, null), false);
+Deno.test("isSessionRevoked: a session minted at the user's current version stands", () => {
+  assertEquals(isSessionRevoked(3, 3), false);
 });
 
-Deno.test("isSessionRevoked: logging out everywhere revokes sessions issued before", () => {
-  assertEquals(isSessionRevoked(T, (T + 60) * 1000), true);
+Deno.test("isSessionRevoked: logging out everywhere revokes sessions minted before", () => {
+  assertEquals(isSessionRevoked(3, 4), true);
 });
 
-Deno.test("isSessionRevoked: sessions issued in the second of the logout are revoked too", () => {
-  // `iat` is whole seconds: a session renewed elsewhere in that second must go
-  assertEquals(isSessionRevoked(T, T * 1000 + 500), true);
+Deno.test("isSessionRevoked: a renewal racing the logout is revoked, however late it signs", () => {
+  // It was minted from the version read before the logout bumped it; unlike a
+  // timestamp, nothing about when it was signed can make it look newer
+  const readBeforeLogout = 0;
+  const afterLogout = 1;
+  assertEquals(isSessionRevoked(readBeforeLogout, afterLogout), true);
 });
 
-Deno.test("isSessionRevoked: logging in again after logging out everywhere works", () => {
-  assertEquals(isSessionRevoked(T + 60, T * 1000), false);
+Deno.test("isSessionRevoked: a token from before session versions counts as version 0", () => {
+  // Sessions live when versions shipped must survive the deploy…
+  assertEquals(isSessionRevoked(undefined, 0), false);
+  // …but not the next logout everywhere
+  assertEquals(isSessionRevoked(undefined, 1), true);
 });

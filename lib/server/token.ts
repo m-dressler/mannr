@@ -6,6 +6,13 @@ export type TokenPayload = {
   email: string;
   userId: number;
   roles: number;
+  /**
+   * The user's `session_version` when the token was minted. Logging out
+   * everywhere bumps it, which voids every session and login link minted
+   * before. Tokens from before versions existed lack it; see
+   * `isSessionRevoked`.
+   */
+  sessionVersion: number;
 };
 export type AuthToken = JWTPayload & TokenPayload;
 

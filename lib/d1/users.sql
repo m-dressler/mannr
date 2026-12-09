@@ -19,9 +19,9 @@ CREATE TABLE IF NOT EXISTS users (
     streak_days INTEGER NOT NULL DEFAULT 0,
     streak_at INTEGER,
 
-    -- "Log out everywhere": sessions issued before this epoch ms are
-    -- rejected; NULL = never logged out everywhere
-    sessions_valid_after INTEGER
+    -- "Log out everywhere": tokens carry the version they were minted at,
+    -- and bumping it voids all of them
+    session_version INTEGER NOT NULL DEFAULT 0
 );
 
 -- Indexes for performance

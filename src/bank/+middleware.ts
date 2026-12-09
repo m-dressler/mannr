@@ -41,25 +41,28 @@ export const onRequest: PagesFunction<Env> = async ({
     });
   }
 
-  // Tokens always carry `iat`; one without counts as ancient, so it's revoked
-  // by any logout and renewed at once
+  // Tokens always carry `iat`; one without counts as ancient and is renewed
+  // at once
   const issuedAt = verifyResult.payload.iat ?? 0;
 
   // The JWT carries the roles snapshot from sign-in time. Re-read from DB so
   // promotion/demotion/ban takes effect on the next request instead of
   // requiring the user to re-login.
   const live = await env.DB.prepare(
-    `SELECT roles, banned_at, streak_days, streak_at, sessions_valid_after
+    `SELECT roles, banned_at, streak_days, streak_at, session_version
        FROM users WHERE id = ?`,
   ).bind(verifyResult.payload.userId).first<{
     roles: number;
     banned_at: number | null;
     streak_days: number;
     streak_at: number | null;
-    sessions_valid_after: number | null;
+    session_version: number;
   }>();
 
-  if (!live || isSessionRevoked(issuedAt, live.sessions_valid_after)) {
+  if (
+    !live ||
+    isSessionRevoked(verifyResult.payload.sessionVersion, live.session_version)
+  ) {
     // Account vanished or logged out everywhere — drop the session and
     // bounce back to login
     return new Response(null, {
@@ -119,6 +122,7 @@ export const onRequest: PagesFunction<Env> = async ({
           email: verifyResult.payload.email,
           userId: verifyResult.payload.userId,
           roles: live.roles,
+          sessionVersion: live.session_version,
         },
         url.hostname,
         now,

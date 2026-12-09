@@ -124,6 +124,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       email,
       userId: user.id,
       roles: user.roles,
+      sessionVersion: user.session_version,
     }, Date.now());
 
     // Store the token as valid for single-use verification

@@ -106,7 +106,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
     const created = await ctx.env.DB.prepare(
       `INSERT INTO users (created_at, email, first_name, last_name, roles, referrer)
        VALUES (?, ?, ?, ?, ?, ?)
-       RETURNING id`,
+       RETURNING id, session_version`,
     ).bind(
       Date.now(),
       email,
@@ -114,7 +114,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       last_name,
       grantableRoles,
       inviterUserId,
-    ).first<{ id: number }>();
+    ).first<{ id: number; session_version: number }>();
 
     if (!created) {
       throw new ApiError(
@@ -129,6 +129,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       email,
       userId: created.id,
       roles: grantableRoles,
+      sessionVersion: created.session_version,
     }, Date.now());
     const tokenStoreError = await storeValidToken(
       jwt,

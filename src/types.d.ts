@@ -14,6 +14,8 @@ type User = {
   reserved_mps: number;
   roles: number;
   banned_at: number | null;
+  /** Bumped by logging out everywhere; see `TokenPayload.sessionVersion` */
+  session_version: number;
 };
 
 /** The user information as available in the UI with private info redacted */
