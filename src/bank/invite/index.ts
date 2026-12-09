@@ -1,10 +1,10 @@
-import { getUserInfo } from "@lib/client/getUserInfo.ts";
+import { subscribe } from "@lib/client/bankStore.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
+import type { UserInfo } from "@lib/server/viewer.ts";
 import onDomReady from "@md/on-dom-ready";
 
-onDomReady(async () => {
-  const userInfo = await getUserInfo();
-
+/** Sets the invite form up for `userInfo`, the viewer, once */
+const setUpInvite = (userInfo: UserInfo) => {
   const form = document.getElementById("invite-form") as HTMLFormElement | null;
   const denied = document.getElementById("invite-denied");
   if (!form || !denied) return;
@@ -49,5 +49,16 @@ onDomReady(async () => {
       form.reset();
       setTimeout(() => location.assign("/bank/me"), 600);
     }
+  });
+};
+
+onDomReady(() => {
+  let setUp = false;
+  // Only the first copy counts: setting up again would undo the inviter's
+  // choices
+  subscribe(({ viewer }) => {
+    if (setUp) return;
+    setUp = true;
+    setUpInvite(viewer);
   });
 });

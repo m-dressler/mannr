@@ -1,11 +1,12 @@
+import { subscribe } from "@lib/client/bankStore.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
+import { leaderboard, searchUsers } from "@lib/common/bankStore.ts";
 import { toGravatarUrl } from "@lib/common/gravatar.ts";
 import { HTMLTemplater, TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 
 const LEADER_BOARD_SIZE = 3;
-const PAGE_SIZE = 20;
 
 const toRowTemplate = (
   { id, first_name, mps, gravatarId }: UiUser,
@@ -34,84 +35,46 @@ onDomReady(() => {
   const searchInput = document.querySelector<HTMLInputElement>(
     "#user-search",
   )!;
-  const loadMoreBtn = document.querySelector<HTMLButtonElement>(
-    "#user-list-load-more",
-  )!;
   const emptyState = document.querySelector<HTMLElement>("#user-list-empty")!;
   const hideOnSearch = document.querySelectorAll<HTMLElement>(
     "[data-hide-on-search]",
   );
 
-  let offset = 0;
-  let currentQuery = "";
-  let loading = false;
-  let hasMore = true;
+  /** Every user, richest first, as last synced; empty until then */
+  let ranked: UiUser[] = [];
 
-  const clearList = () => {
+  /**
+   * Renders `users` with `templater`, which renders a blank instance for
+   * none at all
+   */
+  const renderRows = (templater: HTMLTemplater, users: UiUser[]) => {
+    if (users.length > 0) templater.instantiate(users.map(toRowTemplate));
+  };
+
+  /** Renders the podium and the list, or the search's matches alone */
+  const render = () => {
+    const query = searchInput.value.trim();
     leaderboardTemplater.clear();
     tableTemplater.clear();
-  };
+    hideOnSearch.forEach((el) => {
+      el.style.display = query ? "none" : "";
+    });
 
-  const renderPage = (users: UiUser[], isFirstPage: boolean) => {
-    if (currentQuery) {
+    if (query) {
       // Search mode: skip the podium, every match is a row
-      tableTemplater.instantiate(users.map(toRowTemplate));
-    } else if (isFirstPage) {
-      leaderboardTemplater.instantiate(
-        users.slice(0, LEADER_BOARD_SIZE).map(toRowTemplate),
-      );
-      tableTemplater.instantiate(
-        users.slice(LEADER_BOARD_SIZE).map(toRowTemplate),
-      );
-    } else {
-      tableTemplater.instantiate(users.map(toRowTemplate));
+      const matches = searchUsers(ranked, query);
+      renderRows(tableTemplater, matches);
+      emptyState.style.display = matches.length === 0 ? "block" : "none";
+      tableEl.style.display = matches.length === 0 ? "none" : "";
+      return;
     }
+    renderRows(leaderboardTemplater, ranked.slice(0, LEADER_BOARD_SIZE));
+    renderRows(tableTemplater, ranked.slice(LEADER_BOARD_SIZE));
+    emptyState.style.display = "none";
+    tableEl.style.display = "";
   };
 
-  const fetchPage = async () => {
-    if (loading || !hasMore) return;
-    loading = true;
-    loadMoreBtn.disabled = true;
-
-    try {
-      const url = new URL("/bank/users", location.origin);
-      url.searchParams.set("limit", String(PAGE_SIZE));
-      url.searchParams.set("offset", String(offset));
-      if (currentQuery) url.searchParams.set("q", currentQuery);
-
-      const res = await fetch(url, { headers: { Accept: "application/json" } });
-      const users = await res.json() as UiUser[];
-
-      renderPage(users, offset === 0);
-      offset += users.length;
-      hasMore = users.length === PAGE_SIZE;
-
-      const showEmpty = offset === 0 && users.length === 0;
-      emptyState.style.display = showEmpty ? "block" : "none";
-      tableEl.style.display = showEmpty ? "none" : "";
-      loadMoreBtn.style.display = hasMore ? "inline-block" : "none";
-    } finally {
-      loading = false;
-      loadMoreBtn.disabled = false;
-    }
-  };
-
-  let searchDebounce: number | undefined;
-  searchInput.addEventListener("input", () => {
-    clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(() => {
-      const next = searchInput.value.trim();
-      if (next === currentQuery) return;
-      currentQuery = next;
-      offset = 0;
-      hasMore = true;
-      clearList();
-      hideOnSearch.forEach((el) => {
-        el.style.display = currentQuery ? "none" : "";
-      });
-      fetchPage();
-    }, 150);
-  });
+  searchInput.addEventListener("input", render);
   // Add `/` ambient search focus listener
   addEventListener("keydown", (e) => {
     if (
@@ -123,18 +86,10 @@ onDomReady(() => {
     }
   });
 
-  loadMoreBtn.addEventListener("click", () => fetchPage());
-
-  // A back/forward cache restore shows the list as it was when the user left
-  addEventListener("pageshow", (e) => {
-    if (!e.persisted) return;
-    offset = 0;
-    hasMore = true;
-    clearList();
-    fetchPage();
+  subscribe((store) => {
+    ranked = leaderboard(store);
+    render();
   });
-
-  fetchPage();
 });
 
 replaceProfilePicture();

@@ -1,4 +1,4 @@
-import { getUserInfo } from "@lib/client/getUserInfo.ts";
+import { subscribe } from "@lib/client/bankStore.ts";
 import {
   disablePush,
   enablePush,
@@ -7,6 +7,7 @@ import {
   type PushState,
 } from "@lib/client/push.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
+import { BANK_STORE_KEY } from "@lib/common/bankStore.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
 import onDomReady from "@md/on-dom-ready";
@@ -68,6 +69,10 @@ const togglePush = (
 };
 
 onDomReady(() => {
+  // The viewer's private copy of the bank mustn't outlive their session here
+  document.querySelector('form[action="/bank/logout"]')
+    ?.addEventListener("submit", () => localStorage.removeItem(BANK_STORE_KEY));
+
   getPushDevice().then(showPushDevice).catch((error) => {
     console.error("Couldn't read push state", error);
     showPushState("failed");
@@ -83,61 +88,61 @@ onDomReady(() => {
   }
 });
 
-onDomReady(async () => {
-  const userInfo = await getUserInfo();
+onDomReady(() =>
+  subscribe(({ viewer: userInfo }) => {
+    const setText = (id: string, value: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    };
+    const toggleGroup = (attr: string, show: boolean) => {
+      document.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((el) => {
+        el.hidden = !show;
+      });
+    };
 
-  const setText = (id: string, value: string) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = value;
-  };
-  const toggleGroup = (attr: string, show: boolean) => {
-    document.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((el) => {
-      el.hidden = !show;
-    });
-  };
+    const fullName = [userInfo.first_name, userInfo.last_name]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    setText("display-name", fullName || userInfo.email);
+    setText("email-line", userInfo.email);
 
-  const fullName = [userInfo.first_name, userInfo.last_name]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  setText("display-name", fullName || userInfo.email);
-  setText("email-line", userInfo.email);
+    const available = Math.max(userInfo.mps - userInfo.reserved_mps, 0);
+    setText("stat-mps", formatMps(userInfo.mps));
+    setText("stat-reserved", formatMps(userInfo.reserved_mps));
+    setText("stat-available", formatMps(available));
+    toggleGroup("data-show-if-reserved", userInfo.reserved_mps > 0);
 
-  const available = Math.max(userInfo.mps - userInfo.reserved_mps, 0);
-  setText("stat-mps", formatMps(userInfo.mps));
-  setText("stat-reserved", formatMps(userInfo.reserved_mps));
-  setText("stat-available", formatMps(available));
-  toggleGroup("data-show-if-reserved", userInfo.reserved_mps > 0);
+    setText(
+      "stat-streak",
+      `${userInfo.streak_days} ${
+        userInfo.streak_days === 1 ? "day" : "days"
+      } 🔥`,
+    );
 
-  setText(
-    "stat-streak",
-    `${userInfo.streak_days} ${userInfo.streak_days === 1 ? "day" : "days"} 🔥`,
-  );
+    setText("stat-joined", formatJoined(userInfo.created_at));
 
-  setText("stat-joined", formatJoined(userInfo.created_at));
+    setText("stat-referrer", userInfo.referrer_name ?? "");
+    toggleGroup("data-show-if-referrer", !!userInfo.referrer_name);
 
-  setText("stat-referrer", userInfo.referrer_name ?? "");
-  toggleGroup("data-show-if-referrer", !!userInfo.referrer_name);
+    setText("stat-invited", `${userInfo.invited_count}`);
+    toggleGroup("data-show-if-invited", userInfo.invited_count > 0);
 
-  setText("stat-invited", `${userInfo.invited_count}`);
-  toggleGroup("data-show-if-invited", userInfo.invited_count > 0);
+    // The roles list starts collapsed, so its summary says how many are held
+    const roles = Object.values(ROLES);
+    const held = roles.filter((role) => hasRole(userInfo.roles, role)).length;
+    setText("roles-count", `· ${held} of ${roles.length}`);
 
-  // The roles list starts collapsed, so its summary says how many are held
-  const roles = Object.values(ROLES);
-  const held = roles.filter((role) => hasRole(userInfo.roles, role)).length;
-  setText("roles-count", `· ${held} of ${roles.length}`);
+    for (const role of roles) {
+      const row = document.getElementById(`role-row-${role}`);
+      if (!row) continue;
+      const has = hasRole(userInfo.roles, role);
+      row.classList.toggle("opacity-40", !has);
+      const indicator = row.querySelector<HTMLElement>("[data-role-indicator]");
+      if (indicator) indicator.textContent = has ? "●" : "○";
+    }
 
-  for (const role of roles) {
-    const row = document.getElementById(`role-row-${role}`);
-    if (!row) continue;
-    const has = hasRole(userInfo.roles, role);
-    row.classList.toggle("opacity-40", !has);
-    const indicator = row.querySelector<HTMLElement>("[data-role-indicator]");
-    if (indicator) indicator.textContent = has ? "●" : "○";
-  }
-
-  const inviteLink = document.getElementById("invite-link");
-  if (inviteLink && hasRole(userInfo.roles, "invite_user")) {
-    inviteLink.hidden = false;
-  }
-});
+    const inviteLink = document.getElementById("invite-link");
+    if (inviteLink) inviteLink.hidden = !hasRole(userInfo.roles, "invite_user");
+  })
+);

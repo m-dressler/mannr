@@ -1,4 +1,4 @@
-import { VIEWER_COOKIE } from "../common/profileCache.ts";
+import { VIEWER_COOKIE } from "../common/viewerCookie.ts";
 
 export { parseCookie } from "../common/cookie.ts";
 

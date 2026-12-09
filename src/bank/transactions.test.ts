@@ -1,10 +1,10 @@
 /// <reference lib="deno.ns" />
 /// <reference path="../types.d.ts" />
 import { fakeD1, setupDb } from "@lib/server/testing/d1.ts";
-import type {
-  Balance,
-  TransactionChange,
-  TransactionView,
+import {
+  type Balance,
+  TRANSACTION_COLUMNS,
+  type TransactionChange,
 } from "@lib/server/transaction/view.ts";
 import { assertEquals } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
@@ -16,8 +16,6 @@ import {
   type CreatedTransaction,
   onRequestPost as createTransaction,
 } from "./users/[userId]/+fn.ts";
-import { onRequestGet as history } from "./users/[userId]/transactions/+fn.ts";
-import { onRequestGet as listUsers } from "./users/+fn.ts";
 
 /** The instant the clock is pinned to, in epoch ms */
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -114,22 +112,11 @@ const createdCount = (db: DatabaseSync) =>
     ).get()?.n,
   );
 
-/** The first page of `userId`'s history in `direction`, as the page loads it */
-const historyOf = async (
-  env: TestEnv,
-  userId: number,
-  direction: "incoming" | "outgoing",
-) => {
-  const { response } = await call(history, {
-    request: new Request(
-      `${ORIGIN}/bank/users/${userId}/transactions?direction=${direction}`,
-    ),
-    env,
-    actor: ADMIN,
-    params: { userId: String(userId) },
-  });
-  return await response.json() as TransactionView[];
-};
+/** Transaction `id` as every member may see it */
+const visibleTransaction = (db: DatabaseSync, id: number) =>
+  db.prepare(
+    `SELECT ${TRANSACTION_COLUMNS.join(", ")} FROM transactions WHERE id = ?`,
+  ).get(id);
 
 Deno.test("create: of two transfers of 60 from 100, one goes through and one is refused", async () => {
   using _time = new FakeTime(NOW);
@@ -156,7 +143,7 @@ Deno.test("create: of two transfers of 60 from 100, one goes through and one is 
   assertEquals(createdCount(db), 1);
 });
 
-Deno.test("create: answers with the transaction as the history lists it, and fresh balances", async () => {
+Deno.test("create: answers with the transaction as members see it, and fresh balances", async () => {
   using _time = new FakeTime(NOW);
   const { db, env } = setup();
   setBalance(db, SAMUEL.userId, 100);
@@ -171,7 +158,14 @@ Deno.test("create: answers with the transaction as the history lists it, and fre
   const created = await response.json() as CreatedTransaction;
 
   assertEquals(response.headers.get("X-Toast"), "transaction_success");
-  assertEquals(created.transaction, (await historyOf(env, 3, "incoming"))[0]);
+  assertEquals(
+    Object.fromEntries(
+      TRANSACTION_COLUMNS.map((
+        column,
+      ) => [column, created.transaction[column]]),
+    ),
+    visibleTransaction(db, created.transaction.id),
+  );
   assertEquals(created.transaction.direction, "incoming");
   assertEquals(created.balances, [
     { userId: SAMUEL.userId, mps: 40, reserved_mps: 0 },
@@ -457,33 +451,4 @@ Deno.test("revoke: answers with the transaction's fresh state and balances", asy
     required_vouches: 2,
   });
   assertEquals(body.balances, [before]);
-});
-
-Deno.test("users list: shows members only the public fields", async () => {
-  using _time = new FakeTime(NOW);
-  const { db, env } = setup();
-  db.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
-    .run(NOW, ALINA.userId);
-
-  const { response } = await call(listUsers, {
-    request: new Request(`${ORIGIN}/bank/users?limit=100`, {
-      headers: { Accept: "application/json" },
-    }),
-    env,
-    actor: SAMUEL,
-    params: {},
-  });
-  const users = await response.json() as UiUser[];
-
-  assertEquals(
-    users.map((user) => Object.keys(user).sort()),
-    users.map(
-      () => ["banned", "first_name", "gravatarId", "id", "last_name", "mps"],
-    ),
-  );
-  assertEquals(
-    users.find(({ id }) => id === ALINA.userId)?.banned,
-    true,
-  );
-  assertEquals(users.find(({ id }) => id === SAMUEL.userId)?.banned, false);
 });

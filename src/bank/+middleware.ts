@@ -1,4 +1,4 @@
-import { VIEWER_COOKIE } from "@lib/common/profileCache.ts";
+import { VIEWER_COOKIE } from "@lib/common/viewerCookie.ts";
 import { advanceStreak } from "@lib/common/streak.ts";
 import { parseCookie } from "@lib/server/cookie.ts";
 import {

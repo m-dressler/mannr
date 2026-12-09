@@ -79,15 +79,3 @@ export const toUserInfo = (user: ViewerRow): UserInfo => ({
   streak_days: Math.max(user.streak_days, 1),
   streak_at: user.streak_at,
 });
-
-/**
- * The {@link UserInfo} of user `userId`, read from their row, or `null` if
- * there is none
- */
-export const readViewer = async (
-  db: D1Database,
-  userId: number,
-): Promise<UserInfo | null> => {
-  const user = await db.prepare(toViewerSql(userId)).first<ViewerRow>();
-  return user && toUserInfo(user);
-};

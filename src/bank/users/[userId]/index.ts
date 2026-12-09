@@ -1,28 +1,28 @@
-import { getUserInfo } from "@lib/client/getUserInfo.ts";
+import { subscribe, sync, update } from "@lib/client/bankStore.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
-import { hasRole } from "@lib/common/roles.ts";
-import { PROFILE_CACHE_KEY } from "@lib/common/profileCache.ts";
-import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
-import { parseTransactionDirection } from "@lib/common/transactionDirection.ts";
-import type {
-  Balance,
-  TransactionChange,
-  TransactionState,
-  TransactionView,
-} from "@lib/server/transaction/view.ts";
-import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
-import onDomReady from "@md/on-dom-ready";
-import fuzzysort from "fuzzysort";
-import type { UserInfo } from "@lib/server/viewer.ts";
+import {
+  applyCreated,
+  applyTransactionChange,
+  type BankStore,
+  type HistoryCard,
+  toHistoryCard,
+  userHistory,
+} from "@lib/common/bankStore.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
+import { hasRole } from "@lib/common/roles.ts";
+import { parseTransactionDirection } from "@lib/common/transactionDirection.ts";
+import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
+import onDomReady from "@md/on-dom-ready";
+import fuzzysort from "fuzzysort";
+import type { TransactionChange } from "@lib/server/transaction/view.ts";
 import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
 import type { CreatedTransaction } from "./+fn.ts";
 
 /** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
-onDomReady(async () => {
+onDomReady(() => {
   const { standardTransactions } = BANK_METADATA_RAW as unknown as BankMetadata;
 
   /** List of transactions sorted by absolute value */
@@ -98,9 +98,6 @@ onDomReady(async () => {
   document.querySelector(`[data-direction=${direction}]`)
     ?.setAttribute("aria-current", "page");
 
-  // Handle balance display and create button visibility
-  const userInfo = await getUserInfo();
-
   const getElByDatatype = <E extends Element = Element>(dataType: string) =>
     document.querySelector<E>(`[data-type=${dataType}]`);
 
@@ -108,18 +105,10 @@ onDomReady(async () => {
   const transferBtn = getElByDatatype<HTMLButtonElement>("transfer-btn")!;
   const modeInput = getElByDatatype<HTMLInputElement>("mode-input")!;
 
-  // Check if viewing own profile (extract userId from URL path)
-  const pathMatch = location.pathname.match(/\/bank\/users\/(\d+)/);
-  const profileUserId = Number(pathMatch?.[1]);
-  const isOwnProfile = profileUserId === userInfo.userId;
-
-  // Show create button if user has create_mt role
-  if (hasRole(userInfo.roles, "create_mt")) {
-    createBtn.style.display = "inline-block";
-  }
-
-  // Hide transfer buttons if viewing own profile (can't transfer to yourself)
-  if (isOwnProfile) transferBtn.style.display = "none";
+  /** The user whose page this is, from the URL path */
+  const profileUserId = Number(
+    location.pathname.match(/\/bank\/users\/(\d+)/)?.[1],
+  );
 
   // Set mode when buttons are clicked
   // Switching mode makes it a new transaction, like editing a field does
@@ -142,55 +131,21 @@ onDomReady(async () => {
     if (input) input.value = crypto.randomUUID();
   };
 
-  /**
-   * Shows the profile owner's balance from `balances`, if among them. If the
-   * viewer's own balance moved, their cached profile is dropped, so the next
-   * page shows it fresh.
-   */
-  const showBalances = (balances: Balance[]) => {
-    if (balances.some(({ userId }) => userId === userInfo.userId)) {
-      localStorage.removeItem(PROFILE_CACHE_KEY);
-    }
-    const owner = balances.find(({ userId }) => userId === profileUserId);
-    const mpsAmountEl = document.querySelector<HTMLElement>(
-      "#mps-balance [data-mps]",
-    );
-    if (!owner || !mpsAmountEl) return;
-    mpsAmountEl.dataset.mps = String(owner.mps);
-    mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
-  };
-
-  // Handle form responses to update UI without reload
+  // A created transaction shows at once, with the balances it moved; the
+  // sync then brings whatever else changed
   const handleFormResponse = (e: Event) => {
     if (!(e instanceof CustomEvent)) return;
     const { success, data } = e.detail as {
       success: boolean;
       data: CreatedTransaction | null;
     };
-
     if (!success || !data) return;
-
     const form = e.target as HTMLFormElement;
     form.reset();
     renewClientKey(form);
     form.closest("dialog")?.close();
-
-    showBalances(data.balances);
-
-    // A retry may answer with a transaction listed already
-    if (cards.has(data.transaction.id)) {
-      updateTransactionElement(data.transaction);
-      return;
-    }
-
-    // Only list it if it belongs to the tab being viewed
-    if (data.transaction.direction !== direction) return;
-
-    const element = createTransactionElement(data.transaction, userInfo);
-    const container = document.getElementById("transactions-list");
-    if (container && element) {
-      container.insertBefore(element, container.firstChild);
-    }
+    update((store) => applyCreated(store, data));
+    sync();
   };
 
   document.querySelectorAll<HTMLFormElement>(
@@ -208,139 +163,45 @@ onDomReady(async () => {
     form.addEventListener("change", onEdit);
   });
 
-  // ########################################################
-  // # Load transaction history loader with infinite scroll #
-  // ########################################################
+  // ###########################################
+  // # Transaction history, from the bank copy #
+  // ###########################################
 
-  const container = document.getElementById("transactions-list");
-  if (!container) return;
+  const container = document.getElementById("transactions-list")!;
+  const transactionTemplater = new HTMLTemplater("#transaction-template");
 
-  let offset = 0;
-  const limit = 20;
-  let loading = false;
-  let hasMore = true;
-
-  const userInfoPromise = getUserInfo();
-
-  const transactionTemplater = new HTMLTemplater(
-    "#transaction-template",
-  );
-
-  /** The cards listed by transaction id, to update them in place */
-  const cards = new Map<
-    number,
-    { transaction: TransactionView; element: ChildNode }
-  >();
-
-  /**
-   * Renders `transaction` as a card at the end of the list and returns it,
-   * for the caller to move if it belongs elsewhere
-   */
-  const createTransactionElement = (
-    transaction: TransactionView,
-    userInfo: UserInfo,
-  ): ChildNode | undefined => {
-    const currentUserId = userInfo.userId;
-    const canVouch = isSelfPenalty(transaction, currentUserId) ||
-      (hasRole(userInfo.roles, "vouch_mt") &&
-        transaction.recipient_user_id !== currentUserId &&
-        transaction.created_by_user_id !== currentUserId &&
-        transaction.sender_user_id !== currentUserId);
-    const canRevoke = hasRole(userInfo.roles, "revoke_transaction") &&
-      transaction.status !== "revoked";
-
-    // Handle actions
-    const canVouchThis = canVouch && transaction.status === "pending";
-
+  /** The template mapping that renders `card` */
+  const toCardTemplate = (
+    { transaction, direction, counterparty, statusText, canVouch, canRevoke }:
+      HistoryCard,
+  ): TemplateElementMapper => {
     const toSlots = (map: TemplateElementMapper): TemplateElementMapper =>
       Object.fromEntries(
         Object.entries(map).map(([k, v]) => [`[data-slot="${k}"]`, v]),
       );
 
-    transactionTemplater.instantiate(
-      toSlots({
-        date: {
-          textContent: formatWhen(
-            new Date(transaction.created_at * 1000),
-            new Date(),
-          ),
-        },
-        "status-badge": { classList: [`badge-${transaction.status}`] },
-        "status-text": transaction.status.toUpperCase() +
-          (transaction.status === "pending"
-            ? ` (${transaction.vouch_count}/${transaction.required_vouches})`
-            : ""),
-        reason: reasonText(transaction.reason),
-        [transaction.direction]: { className: "" },
-        creator: transaction.direction === "incoming"
-          ? transaction.creator_name
-          : transaction.recipient_name,
-        delta: {
-          classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
-        },
-        "delta-sign": toAmountParts(transaction.delta).sign,
-        "delta-amount": toAmountParts(transaction.delta).amount,
-        // Remove actions if nothing can be done
-        ...(!canVouchThis && !canRevoke && { actions: null }),
-        "btn-vouch": canVouchThis ? { "data-id": transaction.id + "" } : null,
-        "btn-revoke": canRevoke ? { "data-id": transaction.id + "" } : null,
-      }),
-    );
-
-    // `instances` also holds the whitespace text nodes around the <li>
-    const element = transactionTemplater.instances.findLast((node) =>
-      node instanceof HTMLElement
-    );
-    if (element) cards.set(transaction.id, { transaction, element });
-    return element;
-  };
-
-  /** Re-renders the card of a transaction whose `state` changed, in place */
-  const updateTransactionElement = (state: TransactionState) => {
-    const card = cards.get(state.id);
-    if (!card) return;
-    const element = createTransactionElement(
-      { ...card.transaction, ...state },
-      userInfo,
-    );
-    if (element) card.element.replaceWith(element);
-  };
-
-  /** Load transactions from API */
-  const loadTransactions = async (): Promise<void> => {
-    if (loading || !hasMore) return;
-
-    loading = true;
-    const loadingEl = document.getElementById("transactions-loading");
-
-    if (loadingEl) loadingEl.style.display = "block";
-
-    try {
-      const response = await fetch(
-        location.pathname.replace(/\/+$/, "") +
-          `/transactions?limit=${limit}&offset=${offset}&direction=${direction}`,
-      );
-      const transactions: TransactionView[] = await response.json();
-
-      if (transactions.length < limit) {
-        hasMore = false;
-      }
-
-      const userInfo = await userInfoPromise;
-      // Listing a new transaction shifts the pages, repeating one listed
-      for (const transaction of transactions) {
-        if (!cards.has(transaction.id)) {
-          createTransactionElement(transaction, userInfo);
-        }
-      }
-
-      offset += transactions.length;
-    } catch (error) {
-      console.error("Failed to load transactions:", error);
-    } finally {
-      loading = false;
-      if (loadingEl) loadingEl.style.display = "none";
-    }
+    return toSlots({
+      date: {
+        textContent: formatWhen(
+          new Date(transaction.created_at * 1000),
+          new Date(),
+        ),
+      },
+      "status-badge": { classList: [`badge-${transaction.status}`] },
+      "status-text": statusText,
+      reason: reasonText(transaction.reason),
+      [direction]: { className: "" },
+      creator: counterparty,
+      delta: {
+        classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
+      },
+      "delta-sign": toAmountParts(transaction.delta).sign,
+      "delta-amount": toAmountParts(transaction.delta).amount,
+      // Remove actions if nothing can be done
+      ...(!canVouch && !canRevoke && { actions: null }),
+      "btn-vouch": canVouch ? { "data-id": transaction.id + "" } : null,
+      "btn-revoke": canRevoke ? { "data-id": transaction.id + "" } : null,
+    });
   };
 
   /** Handle vouch button click */
@@ -348,17 +209,15 @@ onDomReady(async () => {
     try {
       const response = await fetch(
         `/bank/transactions/${transactionId}/vouch`,
-        {
-          method: "POST",
-        },
+        { method: "POST" },
       );
 
       if (response.ok) {
-        const { transaction, balances } = await response.json<
-          TransactionChange
-        >();
-        updateTransactionElement(transaction);
-        showBalances(balances);
+        const change = await response.json<TransactionChange>();
+        update((store) =>
+          applyTransactionChange(store, change, { vouched: true })
+        );
+        sync();
       } else {
         const error = await response.json<{ message?: string }>();
         console.error(error);
@@ -385,11 +244,11 @@ onDomReady(async () => {
       );
 
       if (response.ok) {
-        const { transaction, balances } = await response.json<
-          TransactionChange
-        >();
-        updateTransactionElement(transaction);
-        showBalances(balances);
+        const change = await response.json<TransactionChange>();
+        update((store) =>
+          applyTransactionChange(store, change, { vouched: false })
+        );
+        sync();
       } else {
         const error = await response.json<{ message?: string }>();
         alert(error.message || "Failed to revoke transaction");
@@ -399,18 +258,6 @@ onDomReady(async () => {
       alert("Failed to revoke transaction");
     }
   };
-
-  // Load initial transactions
-  loadTransactions();
-
-  // Infinite scroll
-  const sentinel = document.getElementById("transactions-sentinel");
-  if (sentinel) {
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) loadTransactions();
-    });
-    observer.observe(sentinel);
-  }
 
   // Event delegation for vouch/revoke buttons
   container.addEventListener("click", (e) => {
@@ -431,56 +278,71 @@ onDomReady(async () => {
   // ##############################
 
   const banControls = document.getElementById("ban-controls");
-  if (banControls) {
-    const targetIsBanned = banControls.dataset.banned === "true";
-    const targetUserId = Number(banControls.dataset.userId);
-    const viewerCanBan = hasRole(userInfo.roles, "ban_users") &&
-      targetUserId !== userInfo.userId;
+  const banForm = banControls?.querySelector<HTMLFormElement>(
+    "[data-role=ban-form]",
+  );
+  const unbanForm = banControls?.querySelector<HTMLFormElement>(
+    "[data-role=unban-form]",
+  );
+  const banner = banControls?.querySelector<HTMLElement>(
+    "[data-role=banned-banner]",
+  );
+  // The form's own toast says it worked; the sync shows the new state
+  const onBanResponse = (e: Event) => {
+    if (e instanceof CustomEvent && e.detail?.success) sync();
+  };
+  banForm?.addEventListener("form-response", onBanResponse);
+  unbanForm?.addEventListener("form-response", onBanResponse);
 
-    const banForm = banControls.querySelector<HTMLFormElement>(
-      "[data-role=ban-form]",
-    );
-    const unbanForm = banControls.querySelector<HTMLFormElement>(
-      "[data-role=unban-form]",
-    );
-    const banner = banControls.querySelector<HTMLElement>(
-      "[data-role=banned-banner]",
-    );
+  /** Shows whether the profile owner is banned, and the viewer's controls */
+  const showBanControls = (store: BankStore) => {
+    if (!banControls) return;
+    const targetIsBanned = store.users[profileUserId]?.banned ??
+      banControls.dataset.banned === "true";
+    const viewerCanBan = hasRole(store.viewer.roles, "ban_users") &&
+      profileUserId !== store.viewer.userId;
 
     if (banner) banner.hidden = !targetIsBanned;
+    // Non-admins still see the banner so the profile is honest about it
+    banControls.hidden = !viewerCanBan && !targetIsBanned;
+    if (banForm) banForm.hidden = !viewerCanBan || targetIsBanned;
+    if (unbanForm) unbanForm.hidden = !viewerCanBan || !targetIsBanned;
+  };
 
-    if (viewerCanBan) {
-      banControls.hidden = false;
-      if (banForm) banForm.hidden = targetIsBanned;
-      if (unbanForm) unbanForm.hidden = !targetIsBanned;
-    } else if (targetIsBanned) {
-      // Non-admins still see the banner so the profile is honest about it
-      banControls.hidden = false;
-    }
-
-    const onBanResponse = (toastKey: string) => (e: Event) => {
-      if (!(e instanceof CustomEvent)) return;
-      if (!e.detail?.success) return;
-      // Reload to refresh the server-rendered ban banner / button state.
-      // Carry the toast key in the URL so it survives the reload — the
-      // X-Toast event fires before the reload and would otherwise be lost.
-      const url = new URL(location.href);
-      url.searchParams.set("toast", toastKey);
-      location.assign(url.toString());
-    };
-    banForm?.addEventListener("form-response", onBanResponse("user_banned"));
-    unbanForm?.addEventListener(
-      "form-response",
-      onBanResponse("user_unbanned"),
+  /** Shows the profile owner's balance, which the server rendered at first */
+  const showBalance = (store: BankStore) => {
+    const owner = store.users[profileUserId];
+    const mpsAmountEl = document.querySelector<HTMLElement>(
+      "#mps-balance [data-mps]",
     );
-  }
+    if (!owner || !mpsAmountEl) return;
+    mpsAmountEl.dataset.mps = String(owner.mps);
+    mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
+  };
+
+  subscribe((store) => {
+    const { viewer } = store;
+    // Only creators create; nobody transfers to themselves
+    createBtn.style.display = hasRole(viewer.roles, "create_mt")
+      ? "inline-block"
+      : "none";
+    transferBtn.style.display = profileUserId === viewer.userId ? "none" : "";
+
+    showBalance(store);
+    showBanControls(store);
+
+    transactionTemplater.clear();
+    const history = userHistory(store, profileUserId, direction);
+    // Instantiating nothing would render one blank card
+    if (history.length > 0) {
+      transactionTemplater.instantiate(
+        history.map((transaction) =>
+          toCardTemplate(toHistoryCard(store, transaction, profileUserId))
+        ),
+      );
+    }
+  });
 });
 
 replaceProfilePicture();
 renderStreakFlame();
-
-// The balance is rendered into the HTML, so a back/forward cache restore
-// would show it as it was when the user left
-addEventListener("pageshow", (e) => {
-  if (e.persisted) location.reload();
-});

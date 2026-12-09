@@ -1,0 +1,339 @@
+/**
+ * The viewer's local copy of the bank, kept in sync through
+ * `/bank/api/sync` (see `lib/server/sync`), and what pages read from it.
+ * Pure: storing it and fetching syncs is `lib/client/bankStore.ts`'s job.
+ *
+ * @module
+ */
+import type {
+  SyncCounts,
+  SyncedTransaction,
+  SyncPayload,
+} from "@lib/server/sync/payload.ts";
+import type {
+  Balance,
+  TransactionChange,
+  TransactionView,
+} from "@lib/server/transaction/view.ts";
+import type { UserInfo } from "@lib/server/viewer.ts";
+import { displayName } from "./displayName.ts";
+import { hasRole } from "./roles.ts";
+import { isSelfPenalty } from "./selfPenalty.ts";
+import {
+  getTransactionDirection,
+  type TransactionDirection,
+} from "./transactionDirection.ts";
+
+/** `localStorage` key of the {@link BankStore} */
+export const BANK_STORE_KEY = "MANNR:bank:v1";
+
+/**
+ * `localStorage` keys of the profile caches the store replaced; the oldest
+ * may hold someone else's profile, so they are only ever deleted
+ */
+export const RETIRED_STORE_KEYS = ["MANNR:user-info:v2", "MANNR:user-info"];
+
+/** How long after a sync a page coming back into view skips syncing, in ms */
+export const RESYNC_AFTER_MS = 30_000;
+
+/**
+ * The viewer's copy of the bank, as of `cursor`, and the viewer hint
+ * (`<userId>.<sessionVersion>`, see `VIEWER_COOKIE`) it was synced under.
+ * Rows are keyed by id; `syncedAt` is epoch ms of the last answered sync.
+ */
+export type BankStore = {
+  viewerKey: string;
+  cursor: string;
+  syncedAt: number;
+  viewer: UserInfo;
+  users: Record<string, UiUser>;
+  transactions: Record<string, SyncedTransaction>;
+  /** Ids of the transactions the viewer vouched for */
+  vouched: number[];
+};
+
+/**
+ * What to do with a stored copy: use it (`null` when there is none of the
+ * viewer's, so the caller drops whatever is stored and syncs everything),
+ * or leave for the login page because the session is gone.
+ */
+export type StoreDecision =
+  | { action: "use"; store: BankStore | null }
+  | { action: "logged-out" };
+
+/**
+ * Whether to show `stored` to the viewer named by `viewerKey` (the viewer
+ * hint, `null` if missing): only ever their own copy.
+ */
+export const decideStore = (
+  viewerKey: string | null,
+  stored: BankStore | null,
+): StoreDecision => {
+  if (viewerKey === null) return { action: "logged-out" };
+  return {
+    action: "use",
+    store: stored?.viewerKey === viewerKey ? stored : null,
+  };
+};
+
+/**
+ * What a page belonging to viewer `pageViewerKey` does when the viewer hint
+ * now reads `cookieViewerKey` (`null` if missing), e.g. after another tab
+ * logged out or in: carry on, leave for the login page, or reload as
+ * whoever is logged in now. Its copy and what it shows are the old
+ * viewer's either way.
+ */
+export type ViewerCheck = { action: "keep" | "logged-out" | "reload" };
+
+/** See {@link ViewerCheck} */
+export const checkViewer = (
+  pageViewerKey: string,
+  cookieViewerKey: string | null,
+): ViewerCheck => ({
+  action: cookieViewerKey === null
+    ? "logged-out"
+    : cookieViewerKey === pageViewerKey
+    ? "keep"
+    : "reload",
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The copy stored under {@link BANK_STORE_KEY}, or `null` if `raw` is
+ * missing or isn't one. Rows are taken as stored: only `mergeSync`'s
+ * results are written there.
+ */
+export const parseStore = (raw: string | null): BankStore | null => {
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      isRecord(parsed) &&
+      typeof parsed.viewerKey === "string" &&
+      typeof parsed.cursor === "string" &&
+      typeof parsed.syncedAt === "number" &&
+      isRecord(parsed.viewer) &&
+      isRecord(parsed.users) &&
+      isRecord(parsed.transactions) &&
+      Array.isArray(parsed.vouched)
+    ) {
+      return {
+        viewerKey: parsed.viewerKey,
+        cursor: parsed.cursor,
+        syncedAt: parsed.syncedAt,
+        viewer: parsed.viewer as UserInfo,
+        users: parsed.users as BankStore["users"],
+        transactions: parsed.transactions as BankStore["transactions"],
+        vouched: parsed.vouched as number[],
+      };
+    }
+  } catch {
+    // Unparsable, e.g. written by hand: treated like nothing stored
+  }
+  return null;
+};
+
+const byId = <T extends { id: number }>(rows: T[]): Record<string, T> =>
+  Object.fromEntries(rows.map((row) => [row.id, row]));
+
+/**
+ * `store` with the sync answer `payload` applied at `now` (epoch ms): a
+ * full answer replaces the copy, a partial one merges in by id. Rows are
+ * never deleted on the server, so merging never needs to drop one.
+ */
+export const mergeSync = (
+  store: BankStore | null,
+  payload: SyncPayload,
+  viewerKey: string,
+  now: number,
+): BankStore => {
+  const base = payload.full || !store ? null : store;
+  return {
+    viewerKey,
+    cursor: payload.cursor,
+    syncedAt: now,
+    viewer: payload.viewer,
+    users: { ...base?.users, ...byId(payload.users) },
+    transactions: { ...base?.transactions, ...byId(payload.transactions) },
+    vouched: [...new Set([...base?.vouched ?? [], ...payload.vouched])],
+  };
+};
+
+/**
+ * `store` with the fresh `balances` a write answered: those of the users it
+ * holds, the viewer's own included
+ */
+const applyBalances = (store: BankStore, balances: Balance[]): BankStore => {
+  const own = balances.find(({ userId }) => userId === store.viewer.userId);
+  return {
+    ...store,
+    users: {
+      ...store.users,
+      ...Object.fromEntries(
+        balances.filter(({ userId }) => userId in store.users)
+          .map(({ userId, mps }) => [userId, { ...store.users[userId], mps }]),
+      ),
+    },
+    viewer: own
+      ? { ...store.viewer, mps: own.mps, reserved_mps: own.reserved_mps }
+      : store.viewer,
+  };
+};
+
+/**
+ * `store` with what creating a transaction answered: the transaction (as
+ * members see it, without the names and side the page listed it with) and
+ * the balances it moved. The cursor stays: the next sync brings both again.
+ */
+export const applyCreated = (
+  store: BankStore,
+  created: { transaction: TransactionView; balances: Balance[] },
+): BankStore => {
+  const {
+    creator_name: _creator,
+    sender_name: _sender,
+    recipient_name: _recipient,
+    direction: _direction,
+    ...transaction
+  } = created.transaction;
+  return applyBalances(
+    {
+      ...store,
+      transactions: { ...store.transactions, [transaction.id]: transaction },
+    },
+    created.balances,
+  );
+};
+
+/**
+ * `store` with what a vouch (`vouched`, so it becomes the viewer's) or a
+ * revocation answered: the transaction's fresh state, if held, and the
+ * balances it moved. The cursor stays: the next sync brings both again.
+ */
+export const applyTransactionChange = (
+  store: BankStore,
+  { transaction: state, balances }: TransactionChange,
+  { vouched }: { vouched: boolean },
+): BankStore => {
+  const held = store.transactions[state.id];
+  return applyBalances(
+    {
+      ...store,
+      transactions: held
+        ? { ...store.transactions, [state.id]: { ...held, ...state } }
+        : store.transactions,
+      vouched: vouched && !store.vouched.includes(state.id)
+        ? [...store.vouched, state.id]
+        : store.vouched,
+    },
+    balances,
+  );
+};
+
+/**
+ * Whether `store` holds other row counts than the server's `counts`, so
+ * merging went wrong somewhere and the copy must be fetched whole anew
+ */
+export const isDrifted = (store: BankStore, counts: SyncCounts): boolean =>
+  Object.keys(store.users).length !== counts.users ||
+  Object.keys(store.transactions).length !== counts.transactions ||
+  store.vouched.length !== counts.vouched;
+
+/** Every user, richest first, ties in order of joining (by id) */
+export const leaderboard = (store: BankStore): UiUser[] =>
+  Object.values(store.users).sort((a, b) => b.mps - a.mps || a.id - b.id);
+
+/**
+ * The `users` whose first or last name holds `query`, ignoring case and
+ * surrounding space, in their order; all of them for an empty query
+ */
+export const searchUsers = (users: UiUser[], query: string): UiUser[] => {
+  const needle = query.trim().toLowerCase();
+  return users.filter(({ first_name, last_name }) =>
+    first_name.toLowerCase().includes(needle) ||
+    last_name.toLowerCase().includes(needle)
+  );
+};
+
+/**
+ * The transactions on user `userId`'s side `direction`, newest first:
+ * received are those to them, sent are transfers from them. Must agree with
+ * {@link getTransactionDirection}; a mint naming them as sender (seeded
+ * Bank mints do) is still only its recipient's.
+ */
+export const userHistory = (
+  store: BankStore,
+  userId: number,
+  direction: TransactionDirection,
+): SyncedTransaction[] =>
+  Object.values(store.transactions)
+    .filter((transaction) =>
+      direction === "incoming"
+        ? transaction.recipient_user_id === userId
+        : transaction.transaction_type === "transfer" &&
+          transaction.sender_user_id === userId
+    )
+    .sort((a, b) => b.created_at - a.created_at || b.id - a.id);
+
+/** A transaction as a card in a user's history shows it */
+export type HistoryCard = {
+  transaction: SyncedTransaction;
+  direction: TransactionDirection;
+  /** Who the card names: the creator of received, the recipient of sent */
+  counterparty: string;
+  /** The status, upper-cased, with the vouches so far if pending */
+  statusText: string;
+  /** Whether the viewer may vouch for it now */
+  canVouch: boolean;
+  /** Whether the viewer may revoke it */
+  canRevoke: boolean;
+};
+
+/**
+ * How user `userId`, as `store` holds them, is named in lists: see
+ * {@link displayName}. "Unknown" if the copy lacks them.
+ */
+const nameOf = (store: BankStore, userId: number): string => {
+  const user = userId in store.users
+    ? store.users[userId]
+    : { id: userId, first_name: "" };
+  return displayName(user) || "Unknown";
+};
+
+/**
+ * The {@link HistoryCard} of `transaction` in the history of
+ * `profileUserId`, for the viewer of `store`
+ */
+export const toHistoryCard = (
+  store: BankStore,
+  transaction: SyncedTransaction,
+  profileUserId: number,
+): HistoryCard => {
+  const { userId, roles } = store.viewer;
+  const direction = getTransactionDirection(transaction, profileUserId);
+  const isParty = transaction.recipient_user_id === userId ||
+    transaction.created_by_user_id === userId ||
+    transaction.sender_user_id === userId;
+  const mayVouch = isSelfPenalty(transaction, userId) ||
+    (hasRole(roles, "vouch_mt") && !isParty);
+  return {
+    transaction,
+    direction,
+    counterparty: nameOf(
+      store,
+      direction === "incoming"
+        ? transaction.created_by_user_id
+        : transaction.recipient_user_id,
+    ),
+    statusText: transaction.status.toUpperCase() +
+      (transaction.status === "pending"
+        ? ` (${transaction.vouch_count}/${transaction.required_vouches})`
+        : ""),
+    canVouch: mayVouch && transaction.status === "pending" &&
+      !store.vouched.includes(transaction.id),
+    canRevoke: hasRole(roles, "revoke_transaction") &&
+      transaction.status !== "revoked",
+  };
+};

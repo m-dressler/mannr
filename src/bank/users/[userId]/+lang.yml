@@ -10,7 +10,6 @@ en:
   transaction_history: Transaction History
   received: Received
   sent: Sent
-  loading: Loading
   custom_reason: Custom Reason
   banned_banner: This user is banned and cannot access the Mannr Bank.
   ban_user: Ban user
