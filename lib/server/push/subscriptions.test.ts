@@ -173,6 +173,21 @@ Deno.test("toSubscriptionsQuery: lists the devices of the given users", () => {
   });
 });
 
+Deno.test("toSubscriptionsQuery: a banned user's devices get nothing, but are kept", () => {
+  // The bank is closed to them, names and reasons included; unbanning
+  // brings their notifications back without subscribing anew
+  const db = setupDb();
+  run(db, toSubscribeStatement(1, { endpoint: APPLE, ...KEYS }, NOW));
+  run(db, toSubscribeStatement(2, { endpoint: GOOGLE, ...KEYS }, NOW));
+  db.prepare("UPDATE users SET banned_at = ? WHERE id = 1").run(NOW);
+
+  assertEquals(
+    all(db, toSubscriptionsQuery([1, 2])).map((row) => row.endpoint),
+    [GOOGLE],
+  );
+  assertEquals(rows(db).length, 2);
+});
+
 Deno.test("toSubscriptionsQuery: nobody to notify lists nothing", () => {
   const db = setupDb();
   run(db, toSubscribeStatement(1, { endpoint: APPLE, ...KEYS }, NOW));

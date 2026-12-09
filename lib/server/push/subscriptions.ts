@@ -102,11 +102,18 @@ export const toUnsubscribeAllStatement = (userId: number): Statement => ({
   params: [userId],
 });
 
-/** Lists the devices of `userIds` as stored subscriptions */
+/**
+ * Lists the devices of `userIds` as stored subscriptions, skipping banned
+ * users: the bank is closed to them, its names and reasons included. Their
+ * devices stay stored, so unbanning brings notifications back.
+ */
 export const toSubscriptionsQuery = (userIds: number[]): Statement => ({
-  sql: `SELECT id, endpoint, p256dh, auth FROM push_subscriptions
-         WHERE user_id IN (${userIds.map(() => "?").join(", ")})
-         ORDER BY id`,
+  sql: `SELECT s.id, s.endpoint, s.p256dh, s.auth
+          FROM push_subscriptions s
+          JOIN users u ON u.id = s.user_id
+         WHERE s.user_id IN (${userIds.map(() => "?").join(", ")})
+           AND u.banned_at IS NULL
+         ORDER BY s.id`,
   params: userIds,
 });
 
