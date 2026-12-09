@@ -58,21 +58,17 @@
 
 <dl class="grid grid-cols-2 gap-x-6 gap-y-1 max-w-md mb-6">
   <dt class="text-gray-400">{balance}</dt>
-  <dd id="stat-mps" class="text-right font-semibold"></dd>
+  <dd class="text-right font-semibold"><abbr class="mps" title="{mps_name}">MP</abbr><span id="stat-mps"></span></dd>
 
   <dt class="text-gray-400" data-show-if-reserved>{reserved}</dt>
-  <dd
-    id="stat-reserved"
-    class="text-right text-yellow-500"
-    data-show-if-reserved
-  ></dd>
+  <dd class="text-right text-yellow-500" data-show-if-reserved>
+    <abbr class="mps" title="{mps_name}">MP</abbr><span id="stat-reserved"></span>
+  </dd>
 
   <dt class="text-gray-400" data-show-if-reserved>{available}</dt>
-  <dd
-    id="stat-available"
-    class="text-right font-semibold"
-    data-show-if-reserved
-  ></dd>
+  <dd class="text-right font-semibold" data-show-if-reserved>
+    <abbr class="mps" title="{mps_name}">MP</abbr><span id="stat-available"></span>
+  </dd>
 
   <dt class="text-gray-400">{login_streak}</dt>
   <dd id="stat-streak" class="text-right"></dd>

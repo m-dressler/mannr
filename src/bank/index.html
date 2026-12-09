@@ -116,8 +116,8 @@
         <ul id="streak-reward-list" class="mb-3">
           <template>
             <li class="flex justify-between gap-4">
-              <span>{streak_info.day}</span>
-              <em>{mps}</em>
+              <span data-type="day">{streak_info.day}</span>
+              <em><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
             </li>
           </template>
         </ul>

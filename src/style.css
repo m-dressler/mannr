@@ -186,6 +186,8 @@
   .mps {
     @apply relative inline-block no-underline;
     font-family: Helvetica, Roboto, Arial, "Trebuchet MS", sans-serif;
+    /* Upright like any currency sign, also among italic amounts */
+    font-style: normal;
     margin-right: 0.06em;
   }
   .mps::first-letter {

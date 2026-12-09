@@ -1,3 +1,4 @@
+import { toAmountParts } from "@lib/common/mps.ts";
 import DOMReadyPromise from "@md/dom-ready-promise";
 import { HTMLTemplater } from "@md/html-templater";
 import { STREAK_REWARDS } from "../common/streak.ts";
@@ -24,8 +25,8 @@ export const renderStreakFlame = async () => {
 
   new HTMLTemplater("#streak-reward-list template").instantiate(
     STREAK_REWARDS.map(({ days, mps }) => ({
-      span: { textContent: (v: string) => `${v} ${days}` },
-      em: { textContent: (v: string) => `${mps} ${v}` },
+      "[data-type=day]": { textContent: (v: string) => `${v} ${days}` },
+      "[data-type=amount]": { textContent: toAmountParts(mps).amount },
     })),
   );
 

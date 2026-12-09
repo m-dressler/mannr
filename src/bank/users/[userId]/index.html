@@ -45,7 +45,7 @@
   class="text-gray-500 mb-2"
   style="view-transition-name: user-info- [GRAVATAR_ID]"
 >
-  <span data-mps="[BALANCE]">[TOKENS]</span> {mps}
+  <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps="[BALANCE]">[TOKENS]</span>
 </p>
 <div class="grid gap-4 mb-8 grid-cols-2 w-30">
   <button title="{send_mps}" data-dialog="send-mps-modal" class="p-2">
@@ -130,7 +130,9 @@
         </div>
         <div class="flex justify-between gap-3">
           <p class="min-w-0 text-lg font-medium break-words" data-slot="reason"></p>
-          <p class="shrink-0 font-bold text-lg whitespace-nowrap" data-slot="delta"></p>
+          <p class="shrink-0 font-bold text-lg whitespace-nowrap" data-slot="delta">
+            <span data-slot="delta-sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-slot="delta-amount"></span>
+          </p>
         </div>
         <div
           class="flex gap-2 mt-3 pt-3 border-t border-gray-700 text-white"
@@ -170,8 +172,8 @@
         <ul id="streak-reward-list" class="mb-3">
           <template>
             <li class="flex justify-between gap-4">
-              <span>{streak_info.day}</span>
-              <em>{mps}</em>
+              <span data-type="day">{streak_info.day}</span>
+              <em><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
             </li>
           </template>
         </ul>
@@ -222,8 +224,8 @@
                 class="has-[input:checked]:text-red flex items-center gap-2 justify-between min-h-11 cursor-pointer"
               >
                 <input type="radio" name="reason" value="id:" class="hidden">
-                <span>Name</span>
-                <em>{mps}</em>
+                <span data-type="name">Name</span>
+                <em><span data-type="sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
               </label>
             </li>
           </template>
@@ -235,13 +237,13 @@
             placeholder="{custom_reason}"
             class="h-10 grow w-auto min-w-0"
           >
-          <input
-            name="delta"
-            type="number"
-            min="1"
-            placeholder="10"
-            class="h-10 w-16"
-          >{mps}
+          <span class="whitespace-nowrap"><abbr class="mps" title="{mps_name}">MP</abbr><input
+              name="delta"
+              type="number"
+              min="1"
+              placeholder="10"
+              class="h-10 w-16"
+            ></span>
         </div>
       </main>
       <footer>
@@ -289,8 +291,8 @@
                 class="has-[input:checked]:text-red flex items-center gap-2 justify-between min-h-11 cursor-pointer"
               >
                 <input type="radio" name="reason" value="id:" class="hidden">
-                <span>Name</span>
-                <em>{mps}</em>
+                <span data-type="name">Name</span>
+                <em><span data-type="sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
               </label>
             </li>
           </template>
@@ -302,13 +304,13 @@
             placeholder="{custom_reason}"
             class="h-10 grow w-auto min-w-0"
           >
-          <span class="whitespace-nowrap">-<input
+          <span class="whitespace-nowrap">-<abbr class="mps" title="{mps_name}">MP</abbr><input
               name="delta"
               type="number"
               min="1"
               placeholder="10"
               class="h-10 w-16"
-            ></span>{mps}
+            ></span>
           <input name="negative" checked hidden readonly>
         </div>
       </main>

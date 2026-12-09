@@ -14,6 +14,7 @@ import fuzzysort from "fuzzysort";
 import { UserInfo } from "../../me/+fn.ts";
 import { displayName } from "@lib/common/displayName.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
+import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
 
@@ -32,8 +33,10 @@ onDomReady(async () => {
     { id, name, delta }: typeof transactionList[number],
   ): TemplateElementMapper => ({
     input: { value: `id:${id}` },
-    span: { textContent: name },
-    em: { textContent: (v: string) => `${delta} ${v}` },
+    "[data-type=name]": { textContent: name },
+    // Only losses carry a sign here; the send list would be all pluses
+    "[data-type=sign]": { textContent: delta < 0 ? "-" : "" },
+    "[data-type=amount]": { textContent: toAmountParts(delta).amount },
   });
 
   new HTMLTemplater("#send-mps-option-container template").instantiate(
@@ -249,10 +252,9 @@ onDomReady(async () => {
           : transaction.recipient_name ?? "Unknown",
         delta: {
           classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
-          textContent: `${transaction.delta >= 0 ? "+" : ""}${
-            new Intl.NumberFormat().format(transaction.delta)
-          } MPs`,
         },
+        "delta-sign": toAmountParts(transaction.delta).sign,
+        "delta-amount": toAmountParts(transaction.delta).amount,
         // Remove actions if nothing can be done
         ...(!canVouchThis && !canRevoke && { actions: null }),
         "btn-vouch": canVouchThis ? { "data-id": transaction.id + "" } : null,
