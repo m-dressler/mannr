@@ -72,6 +72,21 @@
     @apply p-3 bg-background-light text-center text-sm text-main/60;
   }
 
+  header .brand {
+    @apply inline-flex items-center gap-2 mr-2 font-semibold text-main
+      no-underline visited:text-main;
+  }
+
+  header .nav-link {
+    @apply px-3 py-1 rounded-md text-main/70 no-underline visited:text-main/70
+      hover:text-main hover:bg-main/10 transition-colors;
+  }
+
+  /* The nav item of the section the page belongs to */
+  body[data-section="bank"] header [data-nav="bank"] {
+    @apply text-main bg-main/10;
+  }
+
   /* The bank is an app, not a page: no footer under it */
   body[data-section="bank"] > footer {
     @apply hidden;

@@ -21,19 +21,11 @@
   </head>
   <body data-section="{section}">
     <header style="view-transition-name: header">
-      <nav class="flex gap-4">
-        <a
-          href="/"
-          class="inline-flex items-center gap-2 text-main no-underline visited:text-main"
-        >
-          <img src="/logo.svg" class="h-8" alt="Logo" /><span>{pageName}</span>
+      <nav class="flex items-center gap-2">
+        <a href="/" class="brand">
+          <img src="/logo.svg" class="h-8" alt="" /><span>{pageName}</span>
         </a>
-        <a
-          href="/bank"
-          class="inline-flex items-center gap-2 text-main underline visited:text-main ml-5"
-        >
-          {bank}
-        </a>
+        <a href="/bank" class="nav-link" data-nav="bank">{bank}</a>
         <slot name="header" />
       </nav>
     </header>
