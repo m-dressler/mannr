@@ -18,6 +18,13 @@
   animation: fade 0.25s ease both;
 }
 
+/* A bottom sheet rising into view (dialog.modal on phones) */
+@keyframes sheet-up {
+  from {
+    translate: 0 100%;
+  }
+}
+
 @keyframes fade {
   from {
     opacity: 0;
@@ -247,6 +254,49 @@
 
   dialog.modal footer {
     @apply flex justify-end gap-2 p-3 border-t;
+  }
+
+  /*
+   * Bottom sheets on phones: below the sm breakpoint a dialog docks to the
+   * bottom edge, full width with rounded top corners, within thumb reach of
+   * its actions. It slides up on open and back down on close, and pads
+   * itself above the home indicator.
+   */
+  @media (width < 40rem) {
+    dialog.modal,
+    dialog.modal[open] {
+      /* The UA centres modal dialogs and caps their size; a sheet hugs the
+         bottom edge instead */
+      margin: auto 0 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 85dvh;
+    }
+
+    dialog.modal {
+      translate: 0 100%;
+      transition:
+        translate 0.25s ease-out,
+        overlay 0.25s allow-discrete,
+        display 0.25s allow-discrete;
+    }
+    dialog.modal[open] {
+      translate: 0 0;
+      /* Opening animates by keyframes: the build drops @starting-style */
+      animation: sheet-up 0.25s ease-out;
+    }
+
+    dialog.modal > :first-child:last-child {
+      @apply max-w-none rounded-none rounded-t-2xl border-b-0;
+      max-height: 85dvh;
+    }
+
+    /* The footer is every dialog's last part, so it carries the bar's colour
+       down past the home indicator */
+    dialog.modal footer {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
   }
 
   /* Toast notifications */
