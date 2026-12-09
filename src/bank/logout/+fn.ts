@@ -23,20 +23,26 @@ export const onRequestPost: PagesFunction<Env, string, BankData> = async (
   const pushEndpoint = form.get("push_endpoint");
   const { userId } = data.token;
 
-  const writes: Statement[] = everywhere
-    ? [
-      toUnsubscribeAllStatement(userId),
-      {
-        sql:
-          "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
-        params: [userId],
-      },
-    ]
+  // Ending the sessions comes first and must succeed: once it has, no
+  // session is left that could subscribe a device again
+  if (everywhere) {
+    await env.DB.prepare(
+      "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
+    ).bind(userId).run();
+  }
+
+  const stopPushes: Statement | null = everywhere
+    ? toUnsubscribeAllStatement(userId)
     : typeof pushEndpoint === "string" && pushEndpoint
-    ? [toUnsubscribeStatement(userId, pushEndpoint)]
-    : [];
-  for (const { sql, params } of writes) {
-    await env.DB.prepare(sql).bind(...params).run();
+    ? toUnsubscribeStatement(userId, pushEndpoint)
+    : null;
+  // Pushes failing to stop mustn't keep anyone logged in
+  if (stopPushes) {
+    try {
+      await env.DB.prepare(stopPushes.sql).bind(...stopPushes.params).run();
+    } catch (error) {
+      console.error("Couldn't stop pushes on logout", error);
+    }
   }
 
   return new Response(null, {

@@ -333,3 +333,30 @@ Deno.test("logout: naming another user's device doesn't stop their pushes", asyn
 
   assertEquals(subscribedEndpoints(db), [PHONE]);
 });
+
+Deno.test("logout: everywhere=true ends sessions even if stopping pushes fails", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  // e.g. deployed before the push migration, or a one-off D1 error
+  db.exec("DROP TABLE push_subscriptions");
+
+  const response = await logOut(env, "everywhere=true");
+
+  assertEquals(liveVersion(db), LIVE_VERSION + 1);
+  assertEquals(response.status, 303);
+  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+});
+
+Deno.test("logout: this device logs out even if stopping its pushes fails", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  db.exec("DROP TABLE push_subscriptions");
+
+  const response = await logOut(
+    env,
+    `push_endpoint=${encodeURIComponent(PHONE)}`,
+  );
+
+  assertEquals(response.status, 303);
+  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+});
