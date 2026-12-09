@@ -5,7 +5,7 @@
   "start_url": "/bank",
   "display": "standalone",
   "background_color": "#121212",
-  "theme_color": "#c01313",
+  "theme_color": "#450e0e",
   "icons": [
     {
       "src": "/logos/logo_192.png",
