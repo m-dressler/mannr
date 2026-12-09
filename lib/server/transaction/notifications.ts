@@ -17,8 +17,9 @@ export type NotifiedTransaction = Pick<
 
 /**
  * Something that happened to a transaction, as the request that did it saw
- * it: `created` (`active` if approved outright), `vouched` (`activated` if
- * this very vouch approved it) or `revoked` (`wasActive` if MPs had moved
+ * it: `created` (`active` if approved outright), `vouched` (`approved` if
+ * the vouches now suffice, `activated` if this very request won the swap to
+ * active and applied the MPs) or `revoked` (`wasActive` if MPs had moved
  * and were reversed).
  */
 export type TransactionEvent =
@@ -32,6 +33,7 @@ export type TransactionEvent =
     type: "vouched";
     transaction: NotifiedTransaction;
     vouchCount: number;
+    approved: boolean;
     activated: boolean;
   }
   | {
@@ -113,6 +115,9 @@ const toDrafts = (
     }
 
     case "vouched":
+      // Approved, but another request activated it first: that one
+      // announces it, lest a "2/2" sharing its tag replace the "approved"
+      if (event.approved && !event.activated) return [];
       return event.activated
         ? [
           ...balanceChanges(transaction).map(({ userId, delta }) => ({

@@ -102,17 +102,13 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
     /** Only the request that won the pending → active swap applied the MPs */
     const activated = results[0]?.meta.changes === 1;
 
-    // A vouch that met the threshold just as another one activated the mint
-    // leaves the news to that one, lest its "2/2" replace their "approved"
-    if (!approved || activated) {
-      ctx.waitUntil(notifyTransactionEvent(
-        ctx.env,
-        { type: "vouched", transaction, vouchCount, activated },
-        voucherUserId,
-        new URL(ctx.request.url).origin,
-        Date.now(),
-      ));
-    }
+    ctx.waitUntil(notifyTransactionEvent(
+      ctx.env,
+      { type: "vouched", transaction, vouchCount, approved, activated },
+      voucherUserId,
+      new URL(ctx.request.url).origin,
+      Date.now(),
+    ));
 
     return Response.json({
       success: true,

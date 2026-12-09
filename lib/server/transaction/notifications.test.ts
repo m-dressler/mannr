@@ -156,6 +156,7 @@ Deno.test("vouched: a vouch short of approval tells the creator the count", () =
         type: "vouched",
         transaction: transaction({ created_by_user_id: SAMUEL }),
         vouchCount: 1,
+        approved: false,
         activated: false,
       },
       SELINA,
@@ -177,6 +178,7 @@ Deno.test("vouched: the approving vouch tells the subject and the creator", () =
         type: "vouched",
         transaction: transaction({ created_by_user_id: SAMUEL }),
         vouchCount: 2,
+        approved: true,
         activated: true,
       },
       SELINA,
@@ -202,7 +204,13 @@ Deno.test("vouched: a subject accepting their own penalty only tells the creator
   });
   assertEquals(
     said(toTransactionNotifications(
-      { type: "vouched", transaction: penalty, vouchCount: 1, activated: true },
+      {
+        type: "vouched",
+        transaction: penalty,
+        vouchCount: 1,
+        approved: true,
+        activated: true,
+      },
       ALINA,
       nameOf,
       ORIGIN,
@@ -219,7 +227,13 @@ Deno.test("vouched: a creator who's also the subject hears it once", () => {
   const own = transaction({ created_by_user_id: ALINA });
   assertEquals(
     said(toTransactionNotifications(
-      { type: "vouched", transaction: own, vouchCount: 2, activated: true },
+      {
+        type: "vouched",
+        transaction: own,
+        vouchCount: 2,
+        approved: true,
+        activated: true,
+      },
       SELINA,
       nameOf,
       ORIGIN,
@@ -231,7 +245,13 @@ Deno.test("vouched: a creator who's also the subject hears it once", () => {
 Deno.test("vouched: progress on your mint to yourself says so", () => {
   const own = transaction({ created_by_user_id: ALINA });
   const [{ notification }] = toTransactionNotifications(
-    { type: "vouched", transaction: own, vouchCount: 1, activated: false },
+    {
+      type: "vouched",
+      transaction: own,
+      vouchCount: 1,
+      approved: false,
+      activated: false,
+    },
     SELINA,
     nameOf,
     ORIGIN,
@@ -239,6 +259,26 @@ Deno.test("vouched: progress on your mint to yourself says so", () => {
   assertEquals(
     notification.body,
     "Selina vouched for your mint to yourself: +50 MPs for Exercise",
+  );
+});
+
+Deno.test("vouched: a vouch meeting the threshold as another activated the mint is silent", () => {
+  // The activating vouch announces it; a "2/2" sharing its tag could
+  // otherwise replace that "approved"
+  assertEquals(
+    toTransactionNotifications(
+      {
+        type: "vouched",
+        transaction: transaction({ created_by_user_id: SAMUEL }),
+        vouchCount: 2,
+        approved: true,
+        activated: false,
+      },
+      SELINA,
+      nameOf,
+      ORIGIN,
+    ),
+    [],
   );
 });
 
@@ -362,6 +402,7 @@ Deno.test("every notification opens the subject's page and is tagged by transact
       type: "vouched",
       transaction: transaction({ created_by_user_id: SAMUEL }),
       vouchCount: 2,
+      approved: true,
       activated: true,
     },
     SELINA,
