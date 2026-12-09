@@ -1,6 +1,7 @@
 import { hasRole } from "@lib/common/roles.ts";
 import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
 import { toActivationStatements } from "@lib/server/transaction/activate.ts";
+import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import { vouchTransaction } from "@lib/server/transaction/vouch.ts";
 import { BankData } from "../../../+types.ts";
 
@@ -100,6 +101,18 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
 
     /** Only the request that won the pending → active swap applied the MPs */
     const activated = results[0]?.meta.changes === 1;
+
+    // A vouch that met the threshold just as another one activated the mint
+    // leaves the news to that one, lest its "2/2" replace their "approved"
+    if (!approved || activated) {
+      ctx.waitUntil(notifyTransactionEvent(
+        ctx.env,
+        { type: "vouched", transaction, vouchCount, activated },
+        voucherUserId,
+        new URL(ctx.request.url).origin,
+        Date.now(),
+      ));
+    }
 
     return Response.json({
       success: true,
