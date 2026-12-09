@@ -14,7 +14,8 @@ import { BankData } from "../+types.ts";
 const EMAIL_VALIDATION_REGEX =
   /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|.(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 
-const INVITE_TOKEN_TTL = "7d";
+/** Lifetime of an invite link, in seconds */
+const INVITE_TOKEN_TTL = 7 * 24 * 3600;
 const INVITE_TOKEN_TTL_LABEL = "7 days";
 
 const ACCESS_PLATFORM_BIT = Number(
@@ -105,7 +106,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
     const created = await ctx.env.DB.prepare(
       `INSERT INTO users (created_at, email, first_name, last_name, roles, referrer)
        VALUES (?, ?, ?, ?, ?, ?)
-       RETURNING id`,
+       RETURNING id, session_version`,
     ).bind(
       Date.now(),
       email,
@@ -113,7 +114,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       last_name,
       grantableRoles,
       inviterUserId,
-    ).first<{ id: number }>();
+    ).first<{ id: number; session_version: number }>();
 
     if (!created) {
       throw new ApiError(
@@ -128,7 +129,8 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       email,
       userId: created.id,
       roles: grantableRoles,
-    });
+      sessionVersion: created.session_version,
+    }, Date.now());
     const tokenStoreError = await storeValidToken(
       jwt,
       ctx.env.APP_SECRET,

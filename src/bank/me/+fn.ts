@@ -2,7 +2,7 @@ import { TokenPayload } from "@lib/server/token.ts";
 import md5 from "blueimp-md5";
 import { BankData } from "../+types.ts";
 
-export type UserInfo = TokenPayload & {
+export type UserInfo = Omit<TokenPayload, "sessionVersion"> & {
   gravatarId: string;
   first_name: string;
   last_name: string;

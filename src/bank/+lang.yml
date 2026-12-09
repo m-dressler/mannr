@@ -28,6 +28,11 @@ en:
   invited_by: Invited by
   you_invited: You invited
   invite_someone: Invite someone
+  log_out: Log out
+  log_out_everywhere: Log out everywhere
+  log_out_everywhere_help: >-
+    Phone stolen in a bar fight? Logging out everywhere ends your session on
+    every device, this one included.
 
   roles: Roles
   roles_details:

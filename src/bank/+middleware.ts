@@ -1,4 +1,10 @@
 import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
+import {
+  createSession,
+  isSessionDueForRenewal,
+  isSessionRevoked,
+  withSessionCookie,
+} from "@lib/server/session.ts";
 import { recordStreakVisit } from "@lib/server/streak.ts";
 import { verifyToken } from "@lib/server/token.ts";
 
@@ -35,21 +41,30 @@ export const onRequest: PagesFunction<Env> = async ({
     });
   }
 
+  // Tokens always carry `iat`; one without counts as ancient and is renewed
+  // at once
+  const issuedAt = verifyResult.payload.iat ?? 0;
+
   // The JWT carries the roles snapshot from sign-in time. Re-read from DB so
   // promotion/demotion/ban takes effect on the next request instead of
   // requiring the user to re-login.
   const live = await env.DB.prepare(
-    `SELECT roles, banned_at, streak_days, streak_at
+    `SELECT roles, banned_at, streak_days, streak_at, session_version
        FROM users WHERE id = ?`,
   ).bind(verifyResult.payload.userId).first<{
     roles: number;
     banned_at: number | null;
     streak_days: number;
     streak_at: number | null;
+    session_version: number;
   }>();
 
-  if (!live) {
-    // Account vanished — drop the session and bounce back to login
+  if (
+    !live ||
+    isSessionRevoked(verifyResult.payload.sessionVersion, live.session_version)
+  ) {
+    // Account vanished or logged out everywhere — drop the session and
+    // bounce back to login
     return new Response(null, {
       status: 302,
       headers: {
@@ -72,12 +87,14 @@ export const onRequest: PagesFunction<Env> = async ({
     });
   }
 
+  const now = Date.now();
+
   // A failed streak write must never lock anyone out of the bank
   const streakReward = await recordStreakVisit(
     env.DB,
     verifyResult.payload.userId,
     { days: live.streak_days, at: live.streak_at },
-    Date.now(),
+    now,
   ).catch((error) => {
     console.error("Couldn't record login streak", error);
     return 0;
@@ -95,7 +112,23 @@ export const onRequest: PagesFunction<Env> = async ({
   // Pass the fresh roles (and JWT defaults) downstream
   data.token = { ...verifyResult.payload, roles: live.roles };
 
-  const response = await next();
+  // Slide the session forward so it only expires after a long absence
+  const response = isSessionDueForRenewal(issuedAt, now)
+    ? withSessionCookie(
+      await next(),
+      await createSession(
+        env.APP_SECRET,
+        {
+          email: verifyResult.payload.email,
+          userId: verifyResult.payload.userId,
+          roles: live.roles,
+          sessionVersion: live.session_version,
+        },
+        url.hostname,
+        now,
+      ),
+    )
+    : await next();
   if (!response.headers.get("Content-Type")?.includes("application/json")) {
     return response;
   }

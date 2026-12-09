@@ -17,7 +17,11 @@ CREATE TABLE IF NOT EXISTS users (
     -- Login streak: visits each 23–48h after the previous counted one;
     -- streak_at = epoch ms of the visit that last advanced it
     streak_days INTEGER NOT NULL DEFAULT 0,
-    streak_at INTEGER
+    streak_at INTEGER,
+
+    -- "Log out everywhere": tokens carry the version they were minted at,
+    -- and bumping it voids all of them
+    session_version INTEGER NOT NULL DEFAULT 0
 );
 
 -- Indexes for performance

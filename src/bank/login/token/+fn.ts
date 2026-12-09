@@ -1,10 +1,5 @@
-import { createSessionCookie } from "@lib/server/cookie.ts";
-import {
-  createToken,
-  invalidateToken,
-  SESSION_TOKEN_AGE_DAYS,
-  validateToken,
-} from "@lib/server/token.ts";
+import { createSession, isSessionRevoked } from "@lib/server/session.ts";
+import { invalidateToken, validateToken } from "@lib/server/token.ts";
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const url = new URL(request.url);
@@ -22,7 +17,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     return Response.json({ message: validateResult.message }, { status: 400 });
   }
 
-  const { email, userId, roles } = validateResult;
+  const { email, userId, roles, sessionVersion } = validateResult;
 
   // Immediately invalidate the token to prevent reuse
   await invalidateToken(jwt, env.APP_SECRET, env.KV);
@@ -38,21 +33,23 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     return Response.json({ message: "User doesn't exist" }, { status: 400 });
   }
 
-  const sessionToken = await createToken(
-    env.APP_SECRET,
-    `${SESSION_TOKEN_AGE_DAYS}d`,
-    { email, userId, roles },
-  );
-
-  const maxAge = SESSION_TOKEN_AGE_DAYS * 24 * 3600;
+  // A link sent before the user logged out everywhere is void with the rest
+  if (isSessionRevoked(sessionVersion, user.session_version)) {
+    return Response.json(
+      { message: "This link died when you logged out everywhere" },
+      { status: 400 },
+    );
+  }
 
   return new Response(null, {
     status: 302,
     headers: {
-      "Set-Cookie": createSessionCookie(sessionToken, {
-        maxAge,
-        hostname: url.hostname,
-      }),
+      "Set-Cookie": await createSession(
+        env.APP_SECRET,
+        { email, userId, roles, sessionVersion: user.session_version },
+        url.hostname,
+        Date.now(),
+      ),
       Location: "/bank",
     },
   });

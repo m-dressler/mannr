@@ -6,24 +6,40 @@ export type TokenPayload = {
   email: string;
   userId: number;
   roles: number;
+  /**
+   * The user's `session_version` when the token was minted. Logging out
+   * everywhere bumps it, which voids every session and login link minted
+   * before. Tokens from before versions existed lack it; see
+   * `isSessionRevoked`.
+   */
+  sessionVersion: number;
 };
 export type AuthToken = JWTPayload & TokenPayload;
 
 /** The amount of days a session token should be active for */
 export const SESSION_TOKEN_AGE_DAYS = 30;
 
+/**
+ * Signs a token valid from `now` (epoch ms) for `lifetimeSeconds`. All
+ * claims derive from that one instant: jose's relative times ("30d") each
+ * read the clock anew, so a second ticking over between them would stretch
+ * the expiry by a second.
+ */
 export const createToken = (
   appSecret: string,
-  expirationTime: string,
+  lifetimeSeconds: number,
   payload: TokenPayload,
-) =>
-  new SignJWT(payload)
+  now: number,
+) => {
+  const issuedAt = Math.floor(now / 1000);
+  return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setNotBefore("0s") // Token valid immediately
-    .setExpirationTime(expirationTime)
+    .setIssuedAt(issuedAt)
+    .setNotBefore(issuedAt) // Token valid immediately
+    .setExpirationTime(issuedAt + lifetimeSeconds)
     .setJti(crypto.randomUUID()) // Add unique JWT ID for tracking
     .sign(decodeBase64(appSecret));
+};
 
 export const verifyToken = async (
   token: string,
