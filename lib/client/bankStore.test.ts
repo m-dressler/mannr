@@ -144,7 +144,8 @@ const browser = (
   define("fetch", (input: string | URL) => {
     const url = new URL(input);
     fetched.push(url.pathname + url.search);
-    return Promise.resolve(respond());
+    // A `respond` that throws rejects, as a fetch failing to arrive does
+    return (async () => respond())();
   });
   define("addEventListener", page.addEventListener.bind(page));
   define("dispatchEvent", page.dispatchEvent.bind(page));
@@ -301,4 +302,104 @@ Deno.test("a write's answer is not applied to another viewer's page", async () =
 
   assertEquals(shown.length, 1);
   assertEquals(page.navigations, ["reload"]);
+});
+
+Deno.test("a page loaded without the hint, under a live session, stays and adopts the hint", async () => {
+  // e.g. a session from before the hint existed: the probe's answer sets it
+  using page = browser({
+    cookie: null,
+    stored: null,
+    respond: () => {
+      page.setViewer(X);
+      return Response.json(fullSync(X));
+    },
+  });
+  const { firstSync, subscribe } = await loadPage("hintless-live");
+  await firstSync;
+  const shown: string[] = [];
+  subscribe((store) => shown.push(store.viewerKey));
+
+  assertEquals(page.navigations, []);
+  // The probe's answer is the first sync: no second request
+  assertEquals(page.fetched, ["/bank/api/sync"]);
+  assertEquals(shown, [X]);
+  const stored = JSON.parse(page.storage.getItem(BANK_STORE_KEY) ?? "null");
+  assertEquals(stored?.cursor, fullSync(X).cursor);
+});
+
+Deno.test("a page loaded without the hint and without a live session leaves for login", async () => {
+  using page = browser({
+    cookie: null,
+    stored: storeOf(X),
+    respond: () => Response.json({ loggedOut: true }, { status: 401 }),
+  });
+  await loadPage("hintless-dead");
+  await settle();
+
+  assertEquals(page.navigations, ["assign:/bank/login"]);
+  assertEquals(page.storage.getItem(BANK_STORE_KEY), null);
+});
+
+Deno.test("a page whose probe succeeds yet brings no hint leaves for login, once", async () => {
+  using page = browser({
+    cookie: null,
+    stored: null,
+    respond: () => Response.json(fullSync(X)),
+  });
+  await loadPage("hintless-no-hint");
+  await settle();
+
+  assertEquals(page.navigations, ["assign:/bank/login"]);
+  assertEquals(page.fetched.length, 1);
+});
+
+Deno.test("a page loaded without the hint while offline stays, and probes again once online", async () => {
+  let online = false;
+  using page = browser({
+    cookie: null,
+    stored: null,
+    respond: () => {
+      if (!online) throw new TypeError("Failed to fetch");
+      page.setViewer(X);
+      return Response.json(fullSync(X));
+    },
+  });
+  const { subscribe } = await loadPage("hintless-offline");
+  await settle();
+  const shown: string[] = [];
+  subscribe((store) => shown.push(store.viewerKey));
+
+  assertEquals(page.navigations, []);
+  assertEquals(shown, []);
+
+  online = true;
+  page.fire("online");
+  await settle();
+
+  assertEquals(page.navigations, []);
+  assertEquals(shown, [X]);
+});
+
+Deno.test("firstSync waits for a sync that succeeds", async () => {
+  let failing = true;
+  using page = browser({
+    cookie: X,
+    stored: storeOf(X),
+    respond: () =>
+      failing
+        ? new Response(null, { status: 500 })
+        : new Response(null, { status: 304 }),
+  });
+  const { firstSync } = await loadPage("first-sync-fails");
+  let synced = false;
+  firstSync.then(() => synced = true);
+  await settle();
+
+  assertEquals(synced, false);
+
+  failing = false;
+  page.fire("online");
+  await settle();
+
+  assertEquals(synced, true);
 });

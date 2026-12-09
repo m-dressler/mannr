@@ -14,7 +14,7 @@ export const SITE_ORIGIN = "https://mannr.org";
 
 /** Canonical paths under these prefixes are never indexed. */
 const NON_INDEXABLE_PREFIXES = [
-  "/bank/", // Auth-gated: everything but the login redirects to /bank/login
+  "/bank/", // Auth-gated: pages send the logged out to /bank/login
 ];
 
 /** Canonical paths that are never indexed. */

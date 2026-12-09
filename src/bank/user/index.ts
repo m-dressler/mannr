@@ -1,4 +1,4 @@
-import { subscribe, sync, update } from "@lib/client/bankStore.ts";
+import { firstSync, subscribe, sync, update } from "@lib/client/bankStore.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import {
@@ -10,6 +10,7 @@ import {
   userHistory,
 } from "@lib/common/bankStore.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
+import { toGravatarUrl } from "@lib/common/gravatar.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import { hasRole } from "@lib/common/roles.ts";
@@ -18,8 +19,8 @@ import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
 import type { TransactionChange } from "@lib/server/transaction/view.ts";
-import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
-import type { CreatedTransaction } from "./+fn.ts";
+import BANK_METADATA_RAW from "../meta.json" with { type: "json" };
+import type { CreatedTransaction } from "../api/users/[userId]/transactions/+fn.ts";
 
 /** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
 onDomReady(() => {
@@ -105,10 +106,14 @@ onDomReady(() => {
   const transferBtn = getElByDatatype<HTMLButtonElement>("transfer-btn")!;
   const modeInput = getElByDatatype<HTMLInputElement>("mode-input")!;
 
-  /** The user whose page this is, from the URL path */
+  /**
+   * The user whose page this is, from the URL path
+   * (`/bank/users/<id>`, the trailing slash optional); `NaN` if it names none
+   */
   const profileUserId = Number(
-    location.pathname.match(/\/bank\/users\/(\d+)/)?.[1],
+    location.pathname.match(/^\/bank\/users\/(\d+)\/?$/)?.[1],
   );
+  const userApi = `/bank/api/users/${profileUserId}`;
 
   // Set mode when buttons are clicked
   // Switching mode makes it a new transaction, like editing a field does
@@ -151,6 +156,7 @@ onDomReady(() => {
   document.querySelectorAll<HTMLFormElement>(
     "#send-mps-form, #revoke-mps-form",
   ).forEach((form) => {
+    form.action = `${userApi}/transactions`;
     form.addEventListener("form-response", handleFormResponse);
     renewClientKey(form);
     // Changing what is submitted makes it a new transaction; resubmitting it
@@ -208,7 +214,7 @@ onDomReady(() => {
   const handleVouch = async (transactionId: number): Promise<void> => {
     try {
       const response = await fetch(
-        `/bank/transactions/${transactionId}/vouch`,
+        `/bank/api/transactions/${transactionId}/vouch`,
         { method: "POST" },
       );
 
@@ -239,7 +245,7 @@ onDomReady(() => {
       if (reason) formData.append("reason", reason);
 
       const response = await fetch(
-        `/bank/transactions/${transactionId}/revoke`,
+        `/bank/api/transactions/${transactionId}/revoke`,
         { method: "POST", body: formData },
       );
 
@@ -287,6 +293,8 @@ onDomReady(() => {
   const banner = banControls?.querySelector<HTMLElement>(
     "[data-role=banned-banner]",
   );
+  if (banForm) banForm.action = `${userApi}/ban`;
+  if (unbanForm) unbanForm.action = `${userApi}/unban`;
   // The form's own toast says it worked; the sync shows the new state
   const onBanResponse = (e: Event) => {
     if (e instanceof CustomEvent && e.detail?.success) sync();
@@ -294,11 +302,10 @@ onDomReady(() => {
   banForm?.addEventListener("form-response", onBanResponse);
   unbanForm?.addEventListener("form-response", onBanResponse);
 
-  /** Shows whether the profile owner is banned, and the viewer's controls */
-  const showBanControls = (store: BankStore) => {
+  /** Shows whether `owner`, the profile owner, is banned, and the viewer's controls */
+  const showBanControls = (store: BankStore, owner: UiUser) => {
     if (!banControls) return;
-    const targetIsBanned = store.users[profileUserId]?.banned ??
-      banControls.dataset.banned === "true";
+    const targetIsBanned = owner.banned;
     const viewerCanBan = hasRole(store.viewer.roles, "ban_users") &&
       profileUserId !== store.viewer.userId;
 
@@ -309,18 +316,49 @@ onDomReady(() => {
     if (unbanForm) unbanForm.hidden = !viewerCanBan || !targetIsBanned;
   };
 
-  /** Shows the profile owner's balance, which the server rendered at first */
-  const showBalance = (store: BankStore) => {
-    const owner = store.users[profileUserId];
-    const mpsAmountEl = document.querySelector<HTMLElement>(
-      "#mps-balance [data-mps]",
-    );
-    if (!owner || !mpsAmountEl) return;
+  const profile = document.getElementById("profile")!;
+  const notFound = document.getElementById("user-not-found")!;
+  const avatar = document.querySelector<HTMLImageElement>("#profile-picture")!;
+  const nameEl = document.getElementById("name")!;
+  const balanceEl = document.getElementById("mps-balance")!;
+  const mpsAmountEl = balanceEl.querySelector<HTMLElement>("[data-mps]")!;
+  /** The dialog headings naming the owner, with `[NAME]` where the name goes */
+  const ownerNamed = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-type=owner-named]"),
+    (el) => ({ el, text: el.textContent ?? "" }),
+  );
+
+  /** Shows `owner`, the profile owner: who they are and what they hold */
+  const showOwner = (owner: UiUser) => {
+    const avatarSrc = toGravatarUrl(owner.gravatarId);
+    // Assigning an equal `src` would refetch it
+    if (avatar.getAttribute("src") !== avatarSrc) avatar.src = avatarSrc;
+    avatar.alt = `${owner.first_name} profile picture`;
+    nameEl.textContent = owner.first_name;
     mpsAmountEl.dataset.mps = String(owner.mps);
     mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
+    for (const { el, text } of ownerNamed) {
+      el.textContent = text.replaceAll("[NAME]", owner.first_name);
+    }
+    // Pair them with the same user's row on the leaderboard (src/bank/index.ts)
+    avatar.style.viewTransitionName = `user-avatar-${owner.gravatarId}`;
+    nameEl.style.viewTransitionName = `user-name-${owner.gravatarId}`;
+    balanceEl.style.viewTransitionName = `user-info-${owner.gravatarId}`;
   };
 
-  subscribe((store) => {
+  /** Whether a sync has succeeded since loading, so a missing owner doesn't exist */
+  let synced = false;
+  /** The copy last rendered, if any */
+  let latest: BankStore | null = null;
+
+  /** Renders the profile owner from `store`, or says there is no such user */
+  const render = (store: BankStore) => {
+    latest = store;
+    const owner = store.users[profileUserId];
+    profile.hidden = !owner;
+    notFound.hidden = Boolean(owner) || !synced;
+    if (!owner) return;
+
     const { viewer } = store;
     // Only creators create; nobody transfers to themselves
     createBtn.style.display = hasRole(viewer.roles, "create_mt")
@@ -328,8 +366,8 @@ onDomReady(() => {
       : "none";
     transferBtn.style.display = profileUserId === viewer.userId ? "none" : "";
 
-    showBalance(store);
-    showBanControls(store);
+    showOwner(owner);
+    showBanControls(store, owner);
 
     transactionTemplater.clear();
     const history = userHistory(store, profileUserId, direction);
@@ -341,6 +379,14 @@ onDomReady(() => {
         ),
       );
     }
+  };
+
+  subscribe(render);
+  // An unchanged copy isn't rendered again, yet may now prove the owner
+  // missing. Until a sync succeeds, a missing owner shows nothing at all
+  firstSync.then(() => {
+    synced = true;
+    if (latest) render(latest);
   });
 });
 

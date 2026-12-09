@@ -9,10 +9,10 @@ import { assertEquals } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
 import type { DatabaseSync } from "node:sqlite";
 import type { BankData } from "./+types.ts";
-import { onRequestPost as invite } from "./invite/+fn.ts";
+import { onRequestPost as invite } from "./api/invite/+fn.ts";
 import { onRequestPost as logout } from "./logout/+fn.ts";
-import { onRequestPost as ban } from "./users/[userId]/ban/+fn.ts";
-import { onRequestPost as unban } from "./users/[userId]/unban/+fn.ts";
+import { onRequestPost as ban } from "./api/users/[userId]/ban/+fn.ts";
+import { onRequestPost as unban } from "./api/users/[userId]/unban/+fn.ts";
 
 /** The instant the clock is pinned to, in epoch ms */
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -94,7 +94,7 @@ Deno.test("ban: stamps the banned user", async () => {
     () =>
       post(ban, {
         env,
-        path: `/bank/users/${SELINA}/ban`,
+        path: `/bank/api/users/${SELINA}/ban`,
         params: { userId: String(SELINA) },
       }),
     { users: [SELINA] },
@@ -112,7 +112,7 @@ Deno.test("unban: stamps the unbanned user", async () => {
     () =>
       post(unban, {
         env,
-        path: `/bank/users/${SELINA}/unban`,
+        path: `/bank/api/users/${SELINA}/unban`,
         params: { userId: String(SELINA) },
       }),
     { users: [SELINA] },
@@ -129,7 +129,7 @@ Deno.test("invite: stamps the invited user", async () => {
     () =>
       post(invite, {
         env,
-        path: "/bank/invite",
+        path: "/bank/api/invite",
         params: {},
         form: {
           first_name: "New",

@@ -4,7 +4,7 @@ import {
   createSuccessResponse,
   forwardErrors,
 } from "@lib/server/error.ts";
-import { BankData } from "../../../+types.ts";
+import { BankData } from "../../../../+types.ts";
 
 const isValidUserId = (id: string | string[]): id is string =>
   typeof id === "string" && /^[0-9]+$/.test(id);
@@ -58,7 +58,6 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(
     }
 
     return createSuccessResponse(
-      ctx.request,
       { userId: targetId, banned_at: now },
       "user_banned",
     );

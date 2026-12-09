@@ -11,10 +11,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { onRequest as middleware } from "./+middleware.ts";
 import type { BankData, VisitData } from "./+types.ts";
 import { onRequestGet as syncHandler } from "./api/sync/+fn.ts";
-import { onRequestPost as revoke } from "./transactions/[transactionId]/revoke/+fn.ts";
-import { onRequestPost as vouch } from "./transactions/[transactionId]/vouch/+fn.ts";
-import { onRequestPost as ban } from "./users/[userId]/ban/+fn.ts";
-import { onRequestPost as createTransaction } from "./users/[userId]/+fn.ts";
+import { onRequestPost as revoke } from "./api/transactions/[transactionId]/revoke/+fn.ts";
+import { onRequestPost as vouch } from "./api/transactions/[transactionId]/vouch/+fn.ts";
+import { onRequestPost as ban } from "./api/users/[userId]/ban/+fn.ts";
+import { onRequestPost as createTransaction } from "./api/users/[userId]/transactions/+fn.ts";
 
 /** The instant the clock is pinned to, in epoch ms */
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -192,7 +192,7 @@ const create = async (
   const response = await write(createTransaction, {
     env,
     actor,
-    path: `/bank/users/${userId}`,
+    path: `/bank/api/users/${userId}/transactions`,
     params: { userId: String(userId) },
     form: { client_key: crypto.randomUUID(), ...fields },
   });
@@ -210,7 +210,7 @@ const actOn = (
   write(action === "vouch" ? vouch : revoke, {
     env,
     actor,
-    path: `/bank/transactions/${id}/${action}`,
+    path: `/bank/api/transactions/${id}/${action}`,
     params: { transactionId: String(id) },
   });
 
@@ -420,7 +420,7 @@ Deno.test("sync: a ban brings the banned user, marked so", async () => {
   await write(ban, {
     env,
     actor: ADMIN,
-    path: `/bank/users/${ALINA.userId}/ban`,
+    path: `/bank/api/users/${ALINA.userId}/ban`,
     params: { userId: String(ALINA.userId) },
   });
   const body = await syncBody(env, SAMUEL, { since: cursor });

@@ -55,25 +55,64 @@ export type BankStore = {
 /**
  * What to do with a stored copy: use it (`null` when there is none of the
  * viewer's, so the caller drops whatever is stored and syncs everything),
- * or leave for the login page because the session is gone.
+ * or show nothing until a probe tells who the viewer is (see
+ * {@link decideProbe}).
  */
 export type StoreDecision =
   | { action: "use"; store: BankStore | null }
-  | { action: "logged-out" };
+  | { action: "probe" };
 
 /**
  * Whether to show `stored` to the viewer named by `viewerKey` (the viewer
- * hint, `null` if missing): only ever their own copy.
+ * hint, `null` if missing): only ever their own copy. Without a hint the
+ * session may still be live (sessions from before the hint existed lack
+ * it, and static pages can't set it), so nobody's copy is shown until a
+ * probe tells.
  */
 export const decideStore = (
   viewerKey: string | null,
   stored: BankStore | null,
 ): StoreDecision => {
-  if (viewerKey === null) return { action: "logged-out" };
+  if (viewerKey === null) return { action: "probe" };
   return {
     action: "use",
     store: stored?.viewerKey === viewerKey ? stored : null,
   };
+};
+
+/**
+ * What a page loaded without the viewer hint does after probing: asking
+ * for a full sync without it. A live session's answer sets the hint, which
+ * the page adopts as its viewer, keeping the answer. Without a live
+ * session, or if even a successful answer set no hint (reloading would
+ * only probe again, forever), it leaves for the login page; a banned
+ * viewer for the banned page. No answer (`null`, e.g. offline) or a failed
+ * one tells nothing: the page shows nothing and probes again on its next
+ * occasion, rather than sending someone logged in to log in again.
+ */
+export type ProbeDecision =
+  | { action: "adopt"; viewerKey: string }
+  | { action: "logged-out" }
+  | { action: "banned" }
+  | { action: "retry" };
+
+/**
+ * See {@link ProbeDecision}: `status` is the probe's answer's, `null` if
+ * none arrived, and `cookieViewerKey` the viewer hint after it, `null` if
+ * still missing
+ */
+export const decideProbe = (
+  status: number | null,
+  cookieViewerKey: string | null,
+): ProbeDecision => {
+  if (status === 401) return { action: "logged-out" };
+  if (status === 403) return { action: "banned" };
+  if (status === null || status < 200 || status >= 300) {
+    return { action: "retry" };
+  }
+  return cookieViewerKey === null
+    ? { action: "logged-out" }
+    : { action: "adopt", viewerKey: cookieViewerKey };
 };
 
 /**

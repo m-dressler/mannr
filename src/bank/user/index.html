@@ -26,26 +26,22 @@
   </a>
 </slot>
 
+<!-- The page of whichever user the URL names (/bank/users/<id>), rendered
+     from the viewer's synced copy: hidden until the copy holds them -->
+<div id="user-not-found" class="text-center" hidden>
+  <h1>{user_not_found}</h1>
+  <a href="/bank">{leaderboard}</a>
+</div>
+<div id="profile" class="contents" hidden>
 <img
   id="profile-picture"
-  src="[AVATAR_SRC]"
-  alt="[AVATAR_ALT]"
+  src="https://www.gravatar.com/avatar/?d=mp"
+  alt=""
   class="w-24 h-24 rounded-full mb-4 border-main border-2"
-  style="view-transition-name: user-avatar- [GRAVATAR_ID]"
 />
-<h1
-  id="name"
-  class="mb-0"
-  style="view-transition-name: user-name- [GRAVATAR_ID]"
->
-  [NAME]
-</h1>
-<p
-  id="mps-balance"
-  class="text-gray-500 mb-2"
-  style="view-transition-name: user-info- [GRAVATAR_ID]"
->
-  <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps="[BALANCE]">[TOKENS]</span>
+<h1 id="name" class="mb-0"></h1>
+<p id="mps-balance" class="text-gray-500 mb-2">
+  <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps></span>
 </p>
 <div class="grid gap-4 mb-8 grid-cols-2 w-30">
   <button title="{send_mps}" data-dialog="send-mps-modal" class="p-2">
@@ -58,8 +54,6 @@
 
 <div
   id="ban-controls"
-  data-user-id="[USER_ID]"
-  data-banned="[BANNED]"
   class="mb-6 flex flex-col items-center gap-2"
   hidden
 >
@@ -71,7 +65,6 @@
   <form
     method="post"
     enhance
-    action="/bank/users/[USER_ID]/ban"
     data-role="ban-form"
     hidden
   >
@@ -80,7 +73,6 @@
   <form
     method="post"
     enhance
-    action="/bank/users/[USER_ID]/unban"
     data-role="unban-form"
     hidden
   >
@@ -155,6 +147,7 @@
     </template>
   </ul>
 </section>
+</div>
 
 <slot name="modals">
   <dialog class="modal" closedby="any" id="streak-modal">
@@ -194,7 +187,7 @@
         value="transfer"
       />
       <header>
-        <h4>{send_mps_to, name: [NAME]}</h4>
+        <h4 data-type="owner-named">{send_mps_to, name: [NAME]}</h4>
       </header>
       <main>
         <search class="flex items-center w-full gap-1 mb-2">
@@ -262,7 +255,7 @@
     <form method="post" id="revoke-mps-form" enhance>
       <input type="hidden" name="client_key" />
       <header>
-        <h4>{revoke_mps, name: [NAME]}</h4>
+        <h4 data-type="owner-named">{revoke_mps, name: [NAME]}</h4>
       </header>
       <main>
         <search class="flex items-center w-full gap-1 mb-1">

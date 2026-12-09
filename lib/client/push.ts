@@ -1,5 +1,5 @@
 import { decodeBase64Url } from "@std/encoding/base64url";
-import type { PushStatus } from "@src/bank/push/+fn.ts";
+import type { PushStatus } from "@src/bank/api/push/+fn.ts";
 
 /** The app's service worker and the pages it serves: the manifest's scope */
 const SERVICE_WORKER = { url: "/sw.js", scope: "/bank" } as const;
@@ -40,7 +40,7 @@ const currentSubscription = async (): Promise<PushSubscription | null> => {
 
 const fetchStatus = async (endpoint?: string): Promise<PushStatus> => {
   const query = endpoint ? `?${new URLSearchParams({ endpoint })}` : "";
-  const response = await fetch(`/bank/push${query}`, {
+  const response = await fetch(`/bank/api/push${query}`, {
     headers: { Accept: JSON_HEADERS.Accept },
   });
   if (!response.ok) {
@@ -90,7 +90,7 @@ export const enablePush = async (): Promise<PushDevice> => {
       applicationServerKey: decodeBase64Url((await fetchStatus()).publicKey),
     });
 
-  const response = await fetch("/bank/push", {
+  const response = await fetch("/bank/api/push", {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify(subscription),
@@ -105,7 +105,7 @@ export const enablePush = async (): Promise<PushDevice> => {
 export const disablePush = async (): Promise<PushDevice> => {
   const subscription = await currentSubscription();
   if (subscription) {
-    const response = await fetch("/bank/push", {
+    const response = await fetch("/bank/api/push", {
       method: "DELETE",
       headers: JSON_HEADERS,
       body: JSON.stringify({ endpoint: subscription.endpoint }),

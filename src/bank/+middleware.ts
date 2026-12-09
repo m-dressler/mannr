@@ -14,6 +14,18 @@ import { SYNC_VERSION_SQL } from "@lib/server/sync/cursor.ts";
 import { verifyToken } from "@lib/server/token.ts";
 import type { Visit } from "./+types.ts";
 
+/**
+ * Whether a request to `pathname` acts for a viewer, and so needs their live
+ * session: the API's and logging out. Everything else under `/bank` is open
+ * to anyone: logging in, and the pages, which are static and check the
+ * session client-side (`lib/client/bankStore.ts`). In production only the
+ * API and logging in and out run Functions at all (`lib/build/routes.ts`);
+ * passing pages through makes cf-page's dev server, which runs the
+ * middleware for every path, behave alike.
+ */
+const needsSession = (pathname: string): boolean =>
+  pathname.startsWith("/bank/api/") || /^\/bank\/logout\/?$/.test(pathname);
+
 export const onRequest: PagesFunction<Env> = async ({
   next,
   request,
@@ -21,14 +33,13 @@ export const onRequest: PagesFunction<Env> = async ({
   data,
 }) => {
   const url = new URL(request.url);
-  // Whitelist login URL so unauthenticated/banned users can still get there
-  if (/^\/bank\/login(\/|$)/.test(url.pathname)) return next();
+  if (!needsSession(url.pathname)) return next();
 
   const isApiRequest = url.pathname.startsWith("/bank/api/");
   /**
    * Turns away a request without a live session: the API answers `401` for
-   * its scripts to act on, pages redirect to login. `clear` drops the
-   * session cookies along with it.
+   * its scripts to act on, logging out redirects to login. `clear` drops
+   * the session cookies along with it.
    */
   const loggedOut = (clear: boolean): Response => {
     const cookies = clear
@@ -85,24 +96,20 @@ export const onRequest: PagesFunction<Env> = async ({
   }
 
   if (live.banned_at !== null) {
-    // Scripts fetching data learn why they get none, and show the banned page
-    if (
-      isApiRequest ||
-      request.headers.get("Accept")?.includes("application/json")
-    ) return Response.json({ banned: true }, { status: 403 });
-    const bannedPage = await env.ASSETS.fetch(
-      new URL("/bank/banned/", request.url),
-    );
-    return new Response(await bannedPage.text(), {
-      status: 403,
-      headers: { "Content-Type": "text/html;charset=utf-8" },
-    });
+    // Scripts learn why they get no data, and show the banned page
+    return isApiRequest
+      ? Response.json({ banned: true }, { status: 403 })
+      : new Response(null, {
+        status: 303,
+        headers: { Location: "/bank/banned/" },
+      });
   }
 
   const now = Date.now();
   const streak = { days: live.streak_days, at: live.streak_at };
 
-  // A failed streak write must never lock anyone out of the bank
+  // A failed streak write must never lock anyone out of the bank. A payout
+  // reaches the viewer as an event of the sync it is answered with
   const streakReward = await recordStreakVisit(
     env.DB,
     verifyResult.payload.userId,
@@ -112,15 +119,6 @@ export const onRequest: PagesFunction<Env> = async ({
     console.error("Couldn't record login streak", error);
     return 0;
   });
-
-  // Reload the page the user opened with the toast param so they see the payout
-  if (
-    streakReward > 0 && request.method === "GET" &&
-    request.headers.get("Sec-Fetch-Mode") === "navigate"
-  ) {
-    url.searchParams.set("toast", "streak_reward");
-    return Response.redirect(url, 303);
-  }
 
   // Pass the fresh roles (and JWT defaults) downstream, and the live session
   // version, which tokens from before versions existed lack

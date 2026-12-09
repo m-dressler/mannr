@@ -11,6 +11,7 @@ import {
   applyTransactionChange,
   type BankStore,
   checkViewer,
+  decideProbe,
   decideStore,
   isDrifted,
   leaderboard,
@@ -110,9 +111,36 @@ const store = (overrides: Partial<BankStore> = {}): BankStore => ({
   ...overrides,
 });
 
-Deno.test("decideStore: without a viewer hint the session is gone", () => {
-  assertEquals(decideStore(null, store()), { action: "logged-out" });
-  assertEquals(decideStore(null, null), { action: "logged-out" });
+Deno.test("decideStore: without a viewer hint, the session is probed before anything is shown", () => {
+  // A session from before the hint existed has none, yet may be live
+  assertEquals(decideStore(null, store()), { action: "probe" });
+  assertEquals(decideStore(null, null), { action: "probe" });
+});
+
+Deno.test("decideProbe: a live session's answer brought the hint: it is adopted", () => {
+  assertEquals(decideProbe(200, VIEWER_KEY), {
+    action: "adopt",
+    viewerKey: VIEWER_KEY,
+  });
+});
+
+Deno.test("decideProbe: no live session means logged out", () => {
+  assertEquals(decideProbe(401, null), { action: "logged-out" });
+});
+
+Deno.test("decideProbe: an answer without the hint means logged out, never another probe", () => {
+  // Reloading would only probe again, forever
+  assertEquals(decideProbe(200, null), { action: "logged-out" });
+});
+
+Deno.test("decideProbe: a banned viewer is banned", () => {
+  assertEquals(decideProbe(403, null), { action: "banned" });
+});
+
+Deno.test("decideProbe: no answer, or a failed one, tells nothing: try again later", () => {
+  for (const status of [null, 500, 503]) {
+    assertEquals(decideProbe(status, null), { action: "retry" }, `${status}`);
+  }
 });
 
 Deno.test("decideStore: the viewer's own copy is used", () => {

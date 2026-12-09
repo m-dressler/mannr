@@ -12,7 +12,9 @@
  *
  * A page belongs to the viewer it was loaded for. Before anything else it
  * does, it checks the viewer hint still names them: another tab may have
- * logged out, or in as someone else (see `checkViewer`).
+ * logged out, or in as someone else (see `checkViewer`). A page loaded
+ * without the hint first probes whether its session is live, which sets
+ * the hint if so (see `decideProbe`).
  *
  * @module
  */
@@ -20,6 +22,7 @@ import {
   BANK_STORE_KEY,
   type BankStore,
   checkViewer,
+  decideProbe,
   decideStore,
   isDrifted,
   mergeSync,
@@ -42,16 +45,17 @@ const leaveFor = (page: string) => {
 };
 
 /**
- * The viewer hint this page was loaded under: whose page it is. Pressing
- * Back after logging out restores a page from the back/forward cache
- * without running scripts, still showing the previous viewer's data, so
- * the hint is checked again whenever the page acts.
+ * The viewer hint this page was loaded under: whose page it is, `null`
+ * until a probe tells if it was loaded without one. Pressing Back after
+ * logging out restores a page from the back/forward cache without running
+ * scripts, still showing the previous viewer's data, so the hint is
+ * checked again whenever the page acts.
  */
-const pageViewerKey = readViewerKey(document.cookie);
+let pageViewerKey = readViewerKey(document.cookie);
 
 /**
- * The viewer's stored copy, if any. Without a viewer hint the session is
- * gone: it heads for the login page.
+ * The viewer's stored copy, if any; none until a probe tells who the
+ * viewer is if the page has no viewer hint.
  */
 const load = (): BankStore | null => {
   RETIRED_STORE_KEYS.forEach((key) => localStorage.removeItem(key));
@@ -59,10 +63,7 @@ const load = (): BankStore | null => {
     pageViewerKey,
     parseStore(localStorage.getItem(BANK_STORE_KEY)),
   );
-  if (decision.action === "logged-out") {
-    leaveFor("/bank/login");
-    return null;
-  }
+  if (decision.action === "probe") return null;
   if (!decision.store) localStorage.removeItem(BANK_STORE_KEY);
   return decision.store;
 };
@@ -72,10 +73,11 @@ let current = load();
 /**
  * Whether the page still belongs to whoever the viewer hint names. If not,
  * it drops the copy, its and stored, and leaves: for the login page if
- * nobody is logged in, else it reloads as the new viewer.
+ * nobody is logged in, else it reloads as the new viewer. A page without a
+ * viewer yet belongs to nobody.
  */
 const isOwnPage = (): boolean => {
-  if (pageViewerKey === null) return false; // `load` left already
+  if (pageViewerKey === null) return false; // Yet to probe
   const { action } = checkViewer(pageViewerKey, readViewerKey(document.cookie));
   if (action === "keep") return true;
   current = null;
@@ -114,35 +116,27 @@ const announce = async ({ events }: SyncPayload) => {
   }
 };
 
-/**
- * Fetches what changed since the copy's cursor (everything if `whole` or
- * without a copy) and merges it in. A merged copy whose row counts differ
- * from the server's is fetched whole once more.
- */
-const fetchSync = async (whole: boolean): Promise<void> => {
-  const viewerKey = pageViewerKey;
-  if (viewerKey === null || !isOwnPage()) return;
-  const base = whole ? null : current;
-
+/** Asks for what changed since `cursor`, or for everything without one */
+const requestSync = (cursor: string | null): Promise<Response> => {
   const url = new URL("/bank/api/sync", location.origin);
-  if (base) url.searchParams.set("since", base.cursor);
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-  });
-  // Answered for whoever the cookies named when it was sent
-  if (!isOwnPage()) return;
+  if (cursor !== null) url.searchParams.set("since", cursor);
+  return fetch(url, { headers: { Accept: "application/json" } });
+};
 
-  if (response.status === 304 && base) {
-    return keep({ ...base, syncedAt: Date.now() }, false);
-  }
-  if (response.status === 401) return leaveFor("/bank/login");
-  if (response.status === 403) return leaveFor("/bank/banned/");
-  if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
-
-  const payload = await response.json<SyncPayload>();
+/**
+ * Merges `payload`, answered for `viewerKey` past the copy `base`, into a
+ * copy and keeps it, telling listeners, unless the session changed hands
+ * meanwhile. A merged copy whose row counts differ from the server's is
+ * fetched whole once more. Yields whether a copy was kept.
+ */
+const keepAnswer = (
+  base: BankStore | null,
+  payload: SyncPayload,
+  viewerKey: string,
+): Promise<boolean> | boolean => {
   // The session changed hands mid-fetch: its answer is someone else's
   if (!isOwnPage() || payload.viewer.userId !== viewerUserId(viewerKey)) {
-    return;
+    return false;
   }
   announce(payload);
 
@@ -151,19 +145,98 @@ const fetchSync = async (whole: boolean): Promise<void> => {
     return fetchSync(true);
   }
   keep(merged, true);
+  return true;
 };
 
-/** The sync running now, if any */
-let running: Promise<void> | null = null;
-/** The sync queued to run after it, if any */
-let queued: Promise<void> | null = null;
+/**
+ * Fetches what changed since the copy's cursor (everything if `whole` or
+ * without a copy) and merges it in. Yields whether the copy is now current.
+ */
+const fetchSync = async (whole: boolean): Promise<boolean> => {
+  const viewerKey = pageViewerKey;
+  if (viewerKey === null || !isOwnPage()) return false;
+  const base = whole ? null : current;
+
+  const response = await requestSync(base?.cursor ?? null);
+  // Answered for whoever the cookies named when it was sent
+  if (!isOwnPage()) return false;
+
+  if (response.status === 304 && base) {
+    keep({ ...base, syncedAt: Date.now() }, false);
+    return true;
+  }
+  if (response.status === 401) {
+    leaveFor("/bank/login");
+    return false;
+  }
+  if (response.status === 403) {
+    leaveFor("/bank/banned/");
+    return false;
+  }
+  if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
+
+  return keepAnswer(base, await response.json<SyncPayload>(), viewerKey);
+};
 
 /**
- * Brings the copy up to date. A call while a sync runs queues one more
- * after it (one at most), so a change made meanwhile is never missed.
+ * For a page without a viewer: asks for everything without the hint, to
+ * learn whether the session is live (its answer sets the hint) and act on
+ * it (see `decideProbe`). An adopted viewer's answer is kept as their first
+ * full sync. Yields whether the copy is now current.
  */
-export const sync = (): Promise<void> => {
-  if (!isOwnPage()) return Promise.resolve();
+const probe = async (): Promise<boolean> => {
+  const response = await requestSync(null).catch(() => null);
+  const decision = decideProbe(
+    response?.status ?? null,
+    readViewerKey(document.cookie),
+  );
+  switch (decision.action) {
+    case "logged-out":
+      leaveFor("/bank/login");
+      return false;
+    case "banned":
+      leaveFor("/bank/banned/");
+      return false;
+    case "retry":
+      return false;
+    case "adopt":
+      // Only an answer is adopted, so `response` is one
+      if (response === null) return false;
+      pageViewerKey = decision.viewerKey;
+      current = load();
+      return keepAnswer(
+        null,
+        await response.json<SyncPayload>(),
+        decision.viewerKey,
+      );
+  }
+};
+
+/** Settles {@link firstSync} */
+let markSynced = () => {};
+
+/**
+ * Settles once a sync since the page loaded has succeeded: from then on,
+ * a row missing from the copy is missing from the bank, not just not
+ * synced yet. Pending for as long as every sync fails (e.g. offline).
+ */
+export const firstSync: Promise<void> = new Promise((resolve) => {
+  markSynced = resolve;
+});
+
+/** The sync running now, if any */
+let running: Promise<boolean> | null = null;
+/** The sync queued to run after it, if any */
+let queued: Promise<boolean> | null = null;
+
+/**
+ * Brings the copy up to date, probing first if the page has no viewer yet.
+ * A call while a sync runs queues one more after it (one at most), so a
+ * change made meanwhile is never missed. Yields whether the copy is now
+ * current.
+ */
+export const sync = (): Promise<boolean> => {
+  if (pageViewerKey !== null && !isOwnPage()) return Promise.resolve(false);
   if (running) {
     queued ??= running.then(() => {
       queued = null;
@@ -171,8 +244,15 @@ export const sync = (): Promise<void> => {
     });
     return queued;
   }
-  running = fetchSync(false)
-    .catch((error) => console.error("Couldn't sync the bank", error))
+  running = (pageViewerKey === null ? probe() : fetchSync(false))
+    .then((synced) => {
+      if (synced) markSynced();
+      return synced;
+    })
+    .catch((error) => {
+      console.error("Couldn't sync the bank", error);
+      return false;
+    })
     .finally(() => running = null);
   return running;
 };
@@ -198,9 +278,12 @@ addEventListener("pageshow", (event) => {
   if (event.persisted) sync();
 });
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  // A page yet to learn its viewer probes again
   if (
-    document.visibilityState === "visible" && isOwnPage() &&
-    (!current || Date.now() - current.syncedAt >= RESYNC_AFTER_MS)
+    pageViewerKey === null ||
+    (isOwnPage() &&
+      (!current || Date.now() - current.syncedAt >= RESYNC_AFTER_MS))
   ) sync();
 });
 addEventListener("online", () => sync());
@@ -209,4 +292,4 @@ addEventListener("storage", (event) => {
   if (event.key === BANK_STORE_KEY || event.key === null) isOwnPage();
 });
 
-if (pageViewerKey !== null) sync();
+sync();

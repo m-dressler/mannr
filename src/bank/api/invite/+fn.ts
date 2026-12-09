@@ -9,7 +9,7 @@ import {
 } from "@lib/server/error.ts";
 import { template } from "@lib/server/template.ts";
 import { createToken, storeValidToken } from "@lib/server/token.ts";
-import { BankData } from "../+types.ts";
+import { BankData } from "../../+types.ts";
 
 const EMAIL_VALIDATION_REGEX =
   /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|.(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
@@ -190,9 +190,8 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       );
     }
 
-    // PRG: form submissions get redirected; JSON callers get the row back
+    // The invited user, for the page to confirm
     return createSuccessResponse(
-      ctx.request,
       { userId: created.id, email, first_name, last_name },
       "invite_sent",
     );

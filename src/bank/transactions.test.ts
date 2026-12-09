@@ -10,12 +10,12 @@ import { assertEquals } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
 import type { DatabaseSync } from "node:sqlite";
 import type { BankData } from "./+types.ts";
-import { onRequestPost as revoke } from "./transactions/[transactionId]/revoke/+fn.ts";
-import { onRequestPost as vouch } from "./transactions/[transactionId]/vouch/+fn.ts";
+import { onRequestPost as revoke } from "./api/transactions/[transactionId]/revoke/+fn.ts";
+import { onRequestPost as vouch } from "./api/transactions/[transactionId]/vouch/+fn.ts";
 import {
   type CreatedTransaction,
   onRequestPost as createTransaction,
-} from "./users/[userId]/+fn.ts";
+} from "./api/users/[userId]/transactions/+fn.ts";
 
 /** The instant the clock is pinned to, in epoch ms */
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -86,7 +86,7 @@ const postCreate = (
   fields: Record<string, string>,
 ) =>
   call(createTransaction, {
-    request: new Request(`${ORIGIN}/bank/users/${userId}`, {
+    request: new Request(`${ORIGIN}/bank/api/users/${userId}/transactions`, {
       method: "POST",
       headers: { Accept: "application/json" },
       body: new URLSearchParams(fields),
@@ -369,7 +369,7 @@ const postOn = (
 ) =>
   call(handler, {
     request: new Request(
-      `${ORIGIN}/bank/transactions/${transactionId}/${action}`,
+      `${ORIGIN}/bank/api/transactions/${transactionId}/${action}`,
       { method: "POST", body: new FormData() },
     ),
     env,

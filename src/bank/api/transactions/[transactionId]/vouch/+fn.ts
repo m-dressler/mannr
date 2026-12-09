@@ -12,7 +12,7 @@ import {
   type TransactionState,
 } from "@lib/server/transaction/view.ts";
 import { vouchTransaction } from "@lib/server/transaction/vouch.ts";
-import { BankData } from "../../../+types.ts";
+import { BankData } from "../../../../+types.ts";
 
 const isValidTransactionId = (id: string | string[]): id is string =>
   typeof id === "string" && /^[0-9]+$/.test(id);

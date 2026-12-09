@@ -6,7 +6,7 @@ import {
   toUnsubscribeStatement,
 } from "@lib/server/push/subscriptions.ts";
 import { parseVapidKey, vapidPublicKey } from "@lib/server/push/vapid.ts";
-import { BankData } from "../+types.ts";
+import { BankData } from "../../+types.ts";
 
 /**
  * What the client needs to manage push on a device: the key to subscribe
