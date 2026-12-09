@@ -12,9 +12,12 @@
     "jsr:@md/on-dom-ready@^0.0.1": "0.0.1",
     "jsr:@md/resolvable@1": "1.0.0",
     "jsr:@std/assert@^1.0.19": "1.0.19",
+    "jsr:@std/async@^1.5.1": "1.5.1",
     "jsr:@std/crypto@^1.0.3": "1.1.0",
+    "jsr:@std/data-structures@^1.1.3": "1.1.3",
     "jsr:@std/encoding@^1.0.10": "1.0.11",
     "jsr:@std/fs@^1.0.20": "1.0.24",
+    "jsr:@std/fs@^1.0.24": "1.0.24",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/json@^1.0.2": "1.0.2",
@@ -22,8 +25,10 @@
     "jsr:@std/media-types@^1.1.0": "1.1.0",
     "jsr:@std/path@^1.1.3": "1.1.6",
     "jsr:@std/path@^1.1.5": "1.1.6",
+    "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/streams@^1.0.17": "1.1.2",
     "jsr:@std/tar@~0.1.9": "0.1.10",
+    "jsr:@std/testing@^1.0.21": "1.0.21",
     "jsr:@std/yaml@^1.0.10": "1.2.0",
     "npm:@cloudflare/workers-types@*": "4.20251126.0",
     "npm:@tailwindcss/postcss@^4.1.17": "4.3.3",
@@ -64,7 +69,7 @@
         "jsr:@md/file-hash",
         "jsr:@md/resolvable",
         "jsr:@std/encoding",
-        "jsr:@std/fs",
+        "jsr:@std/fs@^1.0.20",
         "jsr:@std/jsonc",
         "jsr:@std/media-types",
         "jsr:@std/path@^1.1.3",
@@ -122,8 +127,14 @@
         "jsr:@std/internal@^1.0.12"
       ]
     },
+    "@std/async@1.5.1": {
+      "integrity": "c82455dc70cab29a0adf3ac8075db934785bffdd3902af5afcf25d21a74cfd86"
+    },
     "@std/crypto@1.1.0": {
       "integrity": "b8d6d0a6377a32b213af2661ed7bf1062d94feac0c57def5526a8e74a95c3ec8"
+    },
+    "@std/data-structures@1.1.3": {
+      "integrity": "a5ec67199e79ee5b29123474d93fa9a47701ec08a4ef3bd1b623a36476306c5b"
     },
     "@std/encoding@1.0.10": {
       "integrity": "8783c6384a2d13abd5e9e87a7ae0520a30e9f56aeeaa3bdf910a3eaaf5c811a1"
@@ -169,6 +180,17 @@
       "integrity": "6bf907f3a4bc8bfef42973ba132d946756a6161ef6b914a9e1c06debe664db17",
       "dependencies": [
         "jsr:@std/streams"
+      ]
+    },
+    "@std/testing@1.0.21": {
+      "integrity": "a0d14b2519005242821565091127c7d6fa96ca1b330e84e9249afcd602ee764f",
+      "dependencies": [
+        "jsr:@std/assert",
+        "jsr:@std/async",
+        "jsr:@std/data-structures",
+        "jsr:@std/fs@^1.0.24",
+        "jsr:@std/internal@^1.0.14",
+        "jsr:@std/path@^1.1.6"
       ]
     },
     "@std/yaml@1.2.0": {
@@ -1916,6 +1938,7 @@
       "jsr:@md/on-dom-ready@^0.0.1",
       "jsr:@std/assert@^1.0.19",
       "jsr:@std/encoding@^1.0.10",
+      "jsr:@std/testing@^1.0.21",
       "npm:@cloudflare/workers-types@*",
       "npm:blueimp-md5@^2.19.0",
       "npm:fuzzysort@^3.1.0",
