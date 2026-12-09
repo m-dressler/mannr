@@ -12,6 +12,7 @@ import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
 import { UserInfo } from "../../me/+fn.ts";
+import { reasonText } from "@lib/common/reason.ts";
 import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
 
 /** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
@@ -209,18 +210,6 @@ onDomReady(async () => {
     });
   };
 
-  /**
-   * Get readable reason text from transaction
-   */
-  const getReasonText = (transaction: TransactionData): string => {
-    if (transaction.reason.startsWith("id:")) {
-      const id = transaction.reason.substring(3);
-      const stdTransaction = BANK_METADATA.standardTransactions[id];
-      return stdTransaction ? stdTransaction[0] : transaction.reason;
-    }
-    return transaction.reason;
-  };
-
   const transactionTemplater = new HTMLTemplater(
     "#transaction-template",
   );
@@ -256,7 +245,7 @@ onDomReady(async () => {
           (transaction.status === "pending"
             ? ` (${transaction.vouch_count}/${transaction.required_vouches})`
             : ""),
-        reason: getReasonText(transaction),
+        reason: reasonText(transaction.reason),
         [transaction.direction ?? "incoming"]: { className: "" },
         creator: transaction.direction === "incoming"
           ? transaction.creator_name
