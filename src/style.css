@@ -33,12 +33,24 @@
     @apply flex flex-col min-h-dvh bg-background text-main;
   }
 
+  /*
+   * The page draws edge to edge (viewport-fit=cover), so on phones with a
+   * notch or home indicator the edges pad themselves clear of them: the
+   * header behind the status bar, whatever comes last above the home
+   * indicator. env() is 0 everywhere else.
+   */
   header {
-    @apply p-2 bg-background-light;
+    @apply bg-background-light;
+    padding: max(0.5rem, env(safe-area-inset-top))
+      max(0.5rem, env(safe-area-inset-right)) 0.5rem
+      max(0.5rem, env(safe-area-inset-left));
   }
 
   main {
-    @apply flex flex-col justify-center items-center grow px-4 sm:px-8;
+    @apply flex flex-col justify-center items-center grow px-4 sm:px-8 py-6;
+  }
+  body[data-section="bank"] > main {
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
   }
   main h1 {
     @apply text-3xl font-bold mb-4;
@@ -70,6 +82,7 @@
 
   footer {
     @apply p-3 bg-background-light text-center text-sm text-main/60;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
 
   header .brand {
@@ -192,7 +205,8 @@
 
   /* Toast notifications */
   #toast-container {
-    @apply fixed top-4 right-4 z-50 flex flex-col gap-2 bg-[initial] left-auto;
+    @apply fixed right-4 z-50 flex flex-col gap-2 bg-[initial] left-auto;
+    top: calc(1rem + env(safe-area-inset-top));
   }
 
   .toast {
