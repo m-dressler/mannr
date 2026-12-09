@@ -120,7 +120,12 @@ onDomReady(async () => {
   setText("stat-invited", `${userInfo.invited_count}`);
   toggleGroup("data-show-if-invited", userInfo.invited_count > 0);
 
-  for (const role of Object.values(ROLES)) {
+  // The roles list starts collapsed, so its summary says how many are held
+  const roles = Object.values(ROLES);
+  const held = roles.filter((role) => hasRole(userInfo.roles, role)).length;
+  setText("roles-count", `· ${held} of ${roles.length}`);
+
+  for (const role of roles) {
     const row = document.getElementById(`role-row-${role}`);
     if (!row) continue;
     const has = hasRole(userInfo.roles, role);

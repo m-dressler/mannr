@@ -43,6 +43,7 @@ en:
       You blocked notifications for Mannr. Unblock them in your browser or
       system settings, then come back like a man.
     failed: Something broke. Try again.
+  sessions: Sessions
   log_out: Log out
   log_out_everywhere: Log out everywhere
   log_out_everywhere_help: >-
