@@ -3,7 +3,7 @@
 /**
  * Tests of the client store against stand-ins for the browser: a document
  * whose cookie a test changes as another tab would, `localStorage`,
- * `location` and `fetch`. Each test imports a fresh copy of the module, as
+ * `location`, `fetch` and the service worker container. Each test imports a fresh copy of the module, as
  * each page load does.
  *
  * @module
@@ -18,6 +18,7 @@ import {
   CONNECTIVITY_EVENT,
   type ConnectivityDetail,
 } from "@lib/common/offline.ts";
+import { SYNC_MESSAGE } from "@lib/common/push.ts";
 import type { SyncPayload } from "@lib/server/sync/payload.ts";
 import type { UserInfo } from "@lib/server/viewer.ts";
 import { assertEquals } from "@std/assert";
@@ -105,6 +106,7 @@ const REPLACED = [
   "localStorage",
   "location",
   "fetch",
+  "navigator",
   "addEventListener",
   "dispatchEvent",
 ] as const;
@@ -112,13 +114,21 @@ const REPLACED = [
 /**
  * Puts stand-ins for the browser in place, with the viewer hint `cookie`
  * and `stored` in `localStorage`. `respond` answers each fetch; by default
- * nothing changed. Disposing it puts the real globals back.
+ * nothing changed. Service workers are available unless `workers` is
+ * false; registering one installs none. Disposing it puts the real globals
+ * back.
  */
 const browser = (
-  { cookie, stored, respond = () => new Response(null, { status: 304 }) }: {
+  {
+    cookie,
+    stored,
+    respond = () => new Response(null, { status: 304 }),
+    workers = true,
+  }: {
     cookie: string | null;
     stored: BankStore | null;
     respond?: (init?: RequestInit) => Response | Promise<Response>;
+    workers?: boolean;
   },
 ) => {
   const originals = REPLACED.map((name) =>
@@ -134,6 +144,10 @@ const browser = (
   const navigations: string[] = [];
   const fetched: string[] = [];
   const page = new EventTarget();
+  const container = Object.assign(new EventTarget(), {
+    controller: null,
+    register: () => Promise.resolve({ active: null }),
+  });
   const define = (name: string, value: unknown) =>
     Object.defineProperty(globalThis, name, {
       value,
@@ -153,6 +167,7 @@ const browser = (
     // A `respond` that throws rejects, as a fetch failing to arrive does
     return Promise.resolve().then(() => respond(init));
   });
+  define("navigator", workers ? { serviceWorker: container } : {});
   define("addEventListener", page.addEventListener.bind(page));
   define("dispatchEvent", page.dispatchEvent.bind(page));
   return {
@@ -166,6 +181,9 @@ const browser = (
     /** Fires `type` at the page, with `props` on the event */
     fire: (type: string, props: Record<string, unknown> = {}) =>
       page.dispatchEvent(Object.assign(new Event(type), props)),
+    /** Posts `data` to the page, as its service worker does */
+    postFromWorker: (data: unknown) =>
+      container.dispatchEvent(new MessageEvent("message", { data })),
     /** Fires `type` at the document */
     fireAtDocument: (type: string) => document.dispatchEvent(new Event(type)),
     /** Shows or hides the page, as switching tabs or apps does */
@@ -569,4 +587,57 @@ Deno.test("a sync whose answer stalls after its headers counts as unreachable, a
   await time.tickAsync(0);
   assertEquals(await synced, true);
   assertEquals(page.fetched.length, 2);
+});
+
+Deno.test("a push's doorbell syncs at once, even right after a sync", async () => {
+  using page = browser({ cookie: X, stored: storeOf(X) });
+  const { sync } = await loadPage("doorbell");
+  await sync();
+  const fetchedBefore = page.fetched.length;
+
+  // Coming back into view this soon doesn't sync…
+  page.fireAtDocument("visibilitychange");
+  await settle();
+  assertEquals(page.fetched.length, fetchedBefore);
+
+  // …but the doorbell does, once
+  page.postFromWorker(SYNC_MESSAGE);
+  await settle();
+  assertEquals(page.fetched.length, fetchedBefore + 1);
+});
+
+Deno.test("other messages from the worker don't sync", async () => {
+  using page = browser({ cookie: X, stored: storeOf(X) });
+  const { sync } = await loadPage("foreign-messages");
+  await sync();
+  const fetchedBefore = page.fetched.length;
+
+  for (const data of [null, "bank:sync", { type: "bank:other" }]) {
+    page.postFromWorker(data);
+  }
+  await settle();
+
+  assertEquals(page.fetched.length, fetchedBefore);
+});
+
+Deno.test("the doorbell first checks whose page it is", async () => {
+  using page = browser({ cookie: X, stored: storeOf(X) });
+  const { sync } = await loadPage("doorbell-viewer");
+  await sync();
+  const fetchedBefore = page.fetched.length;
+
+  page.setViewer(Y);
+  page.postFromWorker(SYNC_MESSAGE);
+  await settle();
+
+  assertEquals(page.navigations, ["reload"]);
+  assertEquals(page.fetched.length, fetchedBefore);
+});
+
+Deno.test("a browser without service workers still syncs", async () => {
+  using page = browser({ cookie: X, stored: storeOf(X), workers: false });
+  const { sync } = await loadPage("no-workers");
+
+  assertEquals(await sync(), true);
+  assertEquals(page.fetched.length > 0, true);
 });

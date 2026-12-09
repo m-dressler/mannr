@@ -6,9 +6,10 @@
  *
  * Importing it syncs, and syncs again whenever the page may have missed a
  * change: coming back into view (unless synced within
- * {@link RESYNC_AFTER_MS}), restored from the back/forward cache, or back
- * online. Pages {@link update} it with their own writes' answers, then call
- * {@link sync}.
+ * {@link RESYNC_AFTER_MS}), restored from the back/forward cache, back
+ * online, or rung by a push (the service worker's `SYNC_MESSAGE`, however
+ * recently it synced). Pages {@link update} it with their own writes'
+ * answers, then call {@link sync}.
  *
  * A page belongs to the viewer it was loaded for. Before anything else it
  * does, it checks the viewer hint still names them: another tab may have
@@ -47,6 +48,7 @@ import {
   type ConnectivityDetail,
   type ServerReach,
 } from "@lib/common/offline.ts";
+import { isSyncMessage } from "@lib/common/push.ts";
 import type { SyncPayload } from "@lib/server/sync/payload.ts";
 
 /** Something re-rendering from the copy */
@@ -364,6 +366,16 @@ document.addEventListener("visibilitychange", () => {
   ) sync();
 });
 addEventListener("online", () => sync());
+/**
+ * A push arrived: something changed, however recently the page synced.
+ * Doorbells bypass the visibility throttle and the retry backoff and sync
+ * hidden tabs too, bounded by `sync`'s single queued follow-up (accepted).
+ */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (isSyncMessage(event.data)) sync();
+  });
+}
 // Another tab stored its viewer's copy, or dropped it on logging out
 addEventListener("storage", (event) => {
   if (event.key === BANK_STORE_KEY || event.key === null) isOwnPage();

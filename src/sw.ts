@@ -15,11 +15,13 @@
  * all or nothing, takes over at once, deletes the old build's cache, and the
  * pages it took over reload onto it.
  *
- * It also shows push notifications and opens their page when tapped.
+ * It also shows push notifications and opens their page when tapped, and
+ * on each push rings the doorbell of every open bank page so it syncs at
+ * once (see `showAndRing`); it keeps none of the bank's data itself.
  *
  * @module
  */
-import { parsePushMessage } from "@lib/common/push.ts";
+import { parsePushMessage, showAndRing } from "@lib/common/push.ts";
 import {
   cacheNameFor,
   isStaleCache,
@@ -39,10 +41,19 @@ type FetchEvent = ExtendableEvent & {
   request: Request;
   respondWith(response: Promise<Response>): void;
 };
-type PushEvent = ExtendableEvent & { data: { json(): unknown } | null };
+/**
+ * `notification` is the notification a Declarative Web Push message proposes,
+ * which the browser shows unless the worker shows another (iOS 18.4+); absent
+ * or `null` where browsers propose none
+ */
+type PushEvent = ExtendableEvent & {
+  data: { json(): unknown } | null;
+  notification?: Notification | null;
+};
 type NotificationEvent = ExtendableEvent & { notification: Notification };
 type WindowClient = {
   url: string;
+  postMessage(message: unknown): void;
   focus(): Promise<WindowClient>;
   navigate(url: string): Promise<WindowClient | null>;
 };
@@ -51,7 +62,7 @@ type ServiceWorkerScope = {
   location: { origin: string };
   clients: {
     matchAll(
-      options: { type: "window" },
+      options: { type: "window"; includeUncontrolled?: boolean },
     ): Promise<WindowClient[]>;
     openWindow(url: string): Promise<WindowClient | null>;
     claim(): Promise<void>;
@@ -132,14 +143,19 @@ self.addEventListener("push", (event) => {
   const notification = parsePushMessage(readJson(event));
   if (!notification) return console.warn("Ignoring malformed push", event);
 
-  event.waitUntil(
-    self.registration.showNotification(notification.title, {
-      body: notification.body,
-      tag: notification.tag,
-      icon: "/logos/logo_192.png",
-      data: { navigate: notification.navigate },
-    }),
-  );
+  event.waitUntil(showAndRing({
+    browserShows: event.notification != null,
+    show: () =>
+      self.registration.showNotification(notification.title, {
+        body: notification.body,
+        tag: notification.tag,
+        icon: "/logos/logo_192.png",
+        data: { navigate: notification.navigate },
+      }),
+    // Only the pages this worker controls: the bank's
+    windows: () =>
+      self.clients.matchAll({ type: "window", includeUncontrolled: false }),
+  }));
 });
 
 /** The page a tapped notification opens; the bank if it names none */
