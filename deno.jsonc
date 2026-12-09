@@ -26,6 +26,8 @@
   "nodeModulesDir": "auto",
   "@md/cf-page": {
     "port": 8081,
+    // Tests sit beside the handlers they cover but must never be served
+    "ignore": ["**/.DS_Store", "**/*.test.ts"],
     "watchDirs": ["./lib"], // Ensure changes in lib also refresh server
     "bindings": {
       "KV": { "type": "KV", "id": "177abc2204fb4c00aeda67f18396c1f2" },
