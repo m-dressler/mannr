@@ -16,6 +16,8 @@ const prepare = (db: D1Database, { sql, params }: Statement) =>
  * forgets those a push service reported gone. Never throws: a notification
  * failing must not fail what triggered it, so errors are logged instead.
  * Meant for `waitUntil`, so the response doesn't wait on push services.
+ *
+ * `send` performs each request; it is `fetch` but for tests.
  */
 export const notifySubscriptions = async (
   env: Pick<Env, "DB" | "VAPID_PRIVATE_KEY">,
@@ -23,6 +25,7 @@ export const notifySubscriptions = async (
   notification: PushNotification,
   options: PushOptions,
   now: number,
+  send: (request: Request) => Promise<Response> = fetch,
 ): Promise<void> => {
   try {
     const outcomes = await deliverPush(
@@ -31,6 +34,7 @@ export const notifySubscriptions = async (
       options,
       { jwk: parseVapidKey(env.VAPID_PRIVATE_KEY), subject: VAPID_SUBJECT },
       now,
+      send,
     );
     const gone = outcomes
       .filter(({ outcome }) => outcome === "gone")
@@ -51,12 +55,13 @@ export const notifyUsers = async (
   notification: PushNotification,
   options: PushOptions,
   now: number,
+  send: (request: Request) => Promise<Response> = fetch,
 ): Promise<void> => {
   if (!userIds.length) return;
   try {
     const { results } = await prepare(env.DB, toSubscriptionsQuery(userIds))
       .all<StoredSubscription>();
-    await notifySubscriptions(env, results, notification, options, now);
+    await notifySubscriptions(env, results, notification, options, now, send);
   } catch (error) {
     console.error("Couldn't send push notification", error);
   }
