@@ -175,6 +175,12 @@
       text-white;
   }
 
+  /* Touch screens focus the dialog as a whole (src/js/dialog.ts); it's a
+     container, not a control, so it shows no ring */
+  dialog.modal:focus {
+    @apply outline-none;
+  }
+
   dialog.modal::backdrop {
     @apply bg-transparent;
   }
