@@ -45,6 +45,15 @@ en:
     # See https://news.ycombinator.com/item?id=34880663 for why the year can be static at build time
     copyright: © {year} mannr.org
 
+  # The bank offline (lib/client/offline.ts): the header's badge, and the
+  # hint beside what can't be done without a connection
+  offline:
+    label: Offline
+    as_of: "Offline · as of {when}"
+    hint: >-
+      No signal, no deals. Looking is free, but sending, vouching and the
+      like wait until you're back online.
+
   global:
     from: "from"
     to: "to"

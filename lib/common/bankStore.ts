@@ -37,6 +37,24 @@ export const RETIRED_STORE_KEYS = ["MANNR:user-info:v2", "MANNR:user-info"];
 export const RESYNC_AFTER_MS = 30_000;
 
 /**
+ * How long a sync's request may go unanswered before it counts as the
+ * server being out of reach, in ms: a connection that never answers (a
+ * captive portal, a dead hotspot) would otherwise never show as offline
+ */
+export const SYNC_TIMEOUT_MS = 10_000;
+
+/** Waits between retries of a sync that couldn't reach the server, in ms */
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+
+/**
+ * How long to wait before retrying a sync after `failures` syncs in a row
+ * couldn't reach the server (1 or more): soon after a blip, then backing
+ * off to every 30 s
+ */
+export const retryDelay = (failures: number): number =>
+  RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length) - 1];
+
+/**
  * The viewer's copy of the bank, as of `cursor`, and the viewer hint
  * (`<userId>.<sessionVersion>`, see `VIEWER_COOKIE`) it was synced under.
  * Rows are keyed by id; `syncedAt` is epoch ms of the last answered sync.

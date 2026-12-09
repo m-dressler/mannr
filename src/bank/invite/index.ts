@@ -1,3 +1,4 @@
+import "@lib/client/offline.ts";
 import { subscribe } from "@lib/client/bankStore.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
 import type { UserInfo } from "@lib/server/viewer.ts";

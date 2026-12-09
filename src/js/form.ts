@@ -3,6 +3,10 @@
  *
  * To handle returning data, add a `form-response` event listener on the form in question.
  *
+ * An enhanced form is `aria-busy` while its request is under way, which
+ * also keeps the page from reloading onto a new build meanwhile
+ * (`lib/client/serviceWorker.ts`).
+ *
  * @module
  */
 
@@ -27,6 +31,7 @@ document.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const body = new FormData(form);
+  form.setAttribute("aria-busy", "true");
   try {
     const response = await fetch(form.action, {
       body,
@@ -58,5 +63,6 @@ document.addEventListener("submit", async (event) => {
   } finally {
     // Re-enable submissions
     submitButtons.forEach((button) => button.disabled = false);
+    form.removeAttribute("aria-busy");
   }
 });

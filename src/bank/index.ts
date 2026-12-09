@@ -1,3 +1,4 @@
+import "@lib/client/offline.ts";
 import { subscribe } from "@lib/client/bankStore.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";

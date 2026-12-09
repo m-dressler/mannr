@@ -1,3 +1,4 @@
+import "@lib/client/offline.ts";
 import { firstSync, subscribe, sync, update } from "@lib/client/bankStore.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
@@ -265,6 +266,19 @@ onDomReady(() => {
     }
   };
 
+  /**
+   * Runs `write`, a card button's request, marking `button` `aria-busy`
+   * meanwhile: the page then waits with reloading onto a new build
+   */
+  const whileBusy = async (button: Element, write: () => Promise<void>) => {
+    button.setAttribute("aria-busy", "true");
+    try {
+      await write();
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
+  };
+
   // Event delegation for vouch/revoke buttons
   container.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
@@ -272,10 +286,10 @@ onDomReady(() => {
     const buttonType = target.getAttribute("data-slot");
     if (buttonType === "btn-vouch") {
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
-      if (id) handleVouch(id);
+      if (id) whileBusy(target, () => handleVouch(id));
     } else if (buttonType === "btn-revoke") {
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
-      if (id) handleRevoke(id);
+      if (id) whileBusy(target, () => handleRevoke(id));
     }
   });
 

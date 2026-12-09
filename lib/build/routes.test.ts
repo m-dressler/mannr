@@ -1,6 +1,12 @@
 /// <reference lib="deno.ns" />
 import { assertEquals, assertThrows } from "@std/assert";
-import { STATIC_SHELLS, toRedirects, toRoutesJson } from "./routes.ts";
+import {
+  isServedByFunction,
+  STATIC_SHELLS,
+  toRedirects,
+  toRoutesJson,
+  toShellRewrites,
+} from "./routes.ts";
 
 /** A rule set like the site's: an API prefix and one exact route */
 const RULES = ["/api/*", "/logout"];
@@ -98,6 +104,40 @@ Deno.test("toRedirects: rewrites a shell's route, with and without trailing slas
   );
 });
 
+Deno.test("isServedByFunction: a path any rule includes runs a Function", () => {
+  assertEquals(isServedByFunction("/api/sync", RULES), true);
+  assertEquals(isServedByFunction("/logout", RULES), true);
+  assertEquals(isServedByFunction("/logout/", RULES), false);
+  assertEquals(isServedByFunction("/users/1", RULES), false);
+});
+
+Deno.test("isServedByFunction: the site's login pages run a Function, its pages don't", () => {
+  for (const path of ["/bank/login/", "/bank/login/email-sent/"]) {
+    assertEquals(isServedByFunction(path), true, path);
+  }
+  for (const path of ["/bank/", "/bank/me/", "/bank/user/"]) {
+    assertEquals(isServedByFunction(path), false, path);
+  }
+});
+
+Deno.test("toShellRewrites: a shell's route matches one segment per parameter, slash optional", () => {
+  const [rewrite] = toShellRewrites(SHELLS);
+  assertEquals(rewrite.shell, "/user/");
+  const pattern = new RegExp(rewrite.pattern);
+  for (const path of ["/users/42", "/users/42/", "/users/abc"]) {
+    assertEquals(pattern.test(path), true, path);
+  }
+  for (const path of ["/users/", "/users/42/x", "/x/users/42", "/users42"]) {
+    assertEquals(pattern.test(path), false, path);
+  }
+});
+
+Deno.test("toShellRewrites: route characters are matched literally", () => {
+  const [{ pattern }] = toShellRewrites({ "/a.b/[id]": "/s/" });
+  assertEquals(new RegExp(pattern).test("/a.b/1"), true);
+  assertEquals(new RegExp(pattern).test("/aXb/1"), false);
+});
+
 /**
  * The site's Function routes as cf-page finds them, sorted: the directory of
  * each `+fn.ts` under `src`, or under `dir` within it
@@ -144,4 +184,10 @@ Deno.test("site: user pages are rewritten to the static user page", () => {
     "/bank/users/:userId /bank/user/ 200\n" +
       "/bank/users/:userId/ /bank/user/ 200\n",
   );
+});
+
+Deno.test("site: the service worker serves user pages from the user page", () => {
+  assertEquals(toShellRewrites(STATIC_SHELLS), [
+    { pattern: "^/bank/users/[^/]+/?$", shell: "/bank/user/" },
+  ]);
 });

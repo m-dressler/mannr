@@ -1,15 +1,22 @@
+import { registerServiceWorker } from "@lib/client/serviceWorker.ts";
+import { SERVICE_WORKER } from "@lib/common/precache.ts";
+import { withTimeout } from "@lib/common/timeout.ts";
 import { decodeBase64Url } from "@std/encoding/base64url";
 import type { PushStatus } from "@src/bank/api/push/+fn.ts";
 
-/** The app's service worker and the pages it serves: the manifest's scope */
-const SERVICE_WORKER = { url: "/sw.js", scope: "/bank" } as const;
+/**
+ * How long enabling pushes waits for the service worker to become active,
+ * in ms, before failing: a first install precaches the whole app first
+ */
+const WORKER_READY_TIMEOUT_MS = 15_000;
 
 /**
  * Whether this device gets pushes: `unsupported` where the browser can't
  * (on iOS: anywhere but the Home Screen app), `denied` once the user blocked
- * notifications, else `on` or `off` as the server knows it.
+ * notifications, else `on` or `off` as the server knows it, or `unknown`
+ * while the server is out of reach to say.
  */
-export type PushState = "unsupported" | "denied" | "off" | "on";
+export type PushState = "unsupported" | "denied" | "off" | "on" | "unknown";
 
 /**
  * This device's {@link PushState}, and the endpoint of its browser
@@ -38,15 +45,27 @@ const currentSubscription = async (): Promise<PushSubscription | null> => {
   return (await registration?.pushManager.getSubscription()) ?? null;
 };
 
-const fetchStatus = async (endpoint?: string): Promise<PushStatus> => {
+/**
+ * The server's push status, for `endpoint` if given; `null` if no answer
+ * came (offline). Rejects on an error answer.
+ */
+const fetchStatus = async (endpoint?: string): Promise<PushStatus | null> => {
   const query = endpoint ? `?${new URLSearchParams({ endpoint })}` : "";
   const response = await fetch(`/bank/api/push${query}`, {
     headers: { Accept: JSON_HEADERS.Accept },
-  });
+  }).catch(() => null);
+  if (response === null) return null;
   if (!response.ok) {
     throw new Error("Couldn't get push status", { cause: response });
   }
   return response.json<PushStatus>();
+};
+
+/** The server's key to push with; rejects if it can't be had */
+const publicKey = async (): Promise<string> => {
+  const status = await fetchStatus();
+  if (status === null) throw new Error("Couldn't reach the server");
+  return status.publicKey;
 };
 
 /** This device's {@link PushDevice} */
@@ -59,10 +78,17 @@ export const getPushDevice = async (): Promise<PushDevice> => {
   const subscription = await currentSubscription();
   if (!subscription) return { state: "off", endpoint: null };
   // A subscription the server forgot (e.g. after logging out) pushes nothing
-  const { subscribed } = Notification.permission === "granted"
+  const status = Notification.permission === "granted"
     ? await fetchStatus(subscription.endpoint)
     : { subscribed: false };
-  return { state: subscribed ? "on" : "off", endpoint: subscription.endpoint };
+  // Offline: the endpoint is still known, which logging out sends along
+  if (status === null) {
+    return { state: "unknown", endpoint: subscription.endpoint };
+  }
+  return {
+    state: status.subscribed ? "on" : "off",
+    endpoint: subscription.endpoint,
+  };
 };
 
 /**
@@ -79,15 +105,18 @@ export const enablePush = async (): Promise<PushDevice> => {
     };
   }
 
-  await navigator.serviceWorker.register(SERVICE_WORKER.url, {
-    scope: SERVICE_WORKER.scope,
-  });
-  // Subscribing needs an active worker; `register` may still be installing
-  const registration = await navigator.serviceWorker.ready;
+  await registerServiceWorker();
+  // Subscribing needs an active worker; `register` may still be installing,
+  // and if installing fails (it can't precache), `ready` never settles
+  const registration = await withTimeout(
+    navigator.serviceWorker.ready,
+    WORKER_READY_TIMEOUT_MS,
+    "The service worker didn't become active",
+  );
   const subscription = await registration.pushManager.getSubscription() ??
     await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: decodeBase64Url((await fetchStatus()).publicKey),
+      applicationServerKey: decodeBase64Url(await publicKey()),
     });
 
   const response = await fetch("/bank/api/push", {

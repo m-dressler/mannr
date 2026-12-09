@@ -119,6 +119,9 @@
 
 <section class="mt-10 max-w-md w-full">
   <h3 class="font-bold text-lg mb-2">{notifications.title}</h3>
+  <p class="text-sm text-yellow-500 mb-2" data-offline-hint hidden>
+    {offline.hint}
+  </p>
   <p class="text-sm text-gray-400 mb-2" data-push-state="off">
     {notifications.off}
   </p>
@@ -134,10 +137,21 @@
   <p class="text-sm text-red-400 mb-2" data-push-state="failed" hidden>
     {notifications.failed}
   </p>
-  <button type="button" id="push-enable" data-push-state="off failed">
+  <button
+    type="button"
+    id="push-enable"
+    data-push-state="off failed"
+    data-needs-network
+  >
     {notifications.enable}
   </button>
-  <button type="button" id="push-disable" data-push-state="on" hidden>
+  <button
+    type="button"
+    id="push-disable"
+    data-push-state="on"
+    data-needs-network
+    hidden
+  >
     {notifications.disable}
   </button>
 </section>
@@ -146,9 +160,12 @@
   <input type="hidden" name="push_endpoint" />
   <h3 class="font-bold text-lg mb-2">{sessions}</h3>
   <p class="text-sm text-gray-400 mb-2">{log_out_everywhere_help}</p>
+  <p class="text-sm text-yellow-500 mb-2" data-offline-hint hidden>
+    {offline.hint}
+  </p>
   <div class="flex gap-2">
-    <button type="submit">{log_out}</button>
-    <button type="submit" name="everywhere" value="true">
+    <button type="submit" data-needs-network>{log_out}</button>
+    <button type="submit" name="everywhere" value="true" data-needs-network>
       {log_out_everywhere}
     </button>
   </div>

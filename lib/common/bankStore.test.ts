@@ -17,6 +17,7 @@ import {
   leaderboard,
   mergeSync,
   parseStore,
+  retryDelay,
   searchUsers,
   toHistoryCard,
   userHistory,
@@ -604,4 +605,15 @@ Deno.test("applyTransactionChange: a transaction the copy lacks waits for the sy
   assertEquals(applied.transactions, {});
   assertEquals(applied.users, {});
   assertEquals(applied.vouched, [1]);
+});
+
+Deno.test("retryDelay: backs off from 2 s to a 30 s cap", () => {
+  assertEquals([1, 2, 3, 4, 5, 50].map(retryDelay), [
+    2_000,
+    5_000,
+    15_000,
+    30_000,
+    30_000,
+    30_000,
+  ]);
 });

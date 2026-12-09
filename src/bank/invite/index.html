@@ -80,9 +80,12 @@
     {/each}
   </fieldset>
 
+  <p class="text-sm text-yellow-500" data-offline-hint hidden>{offline.hint}</p>
   <div class="flex gap-2">
     <a href="/bank/me" class="text-gray-400 underline">{cancel}</a>
-    <button type="submit" class="ml-auto">{send_invite}</button>
+    <button type="submit" class="ml-auto" data-needs-network>
+      {send_invite}
+    </button>
   </div>
 </form>
 

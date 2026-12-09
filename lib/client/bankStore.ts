@@ -16,8 +16,17 @@
  * without the hint first probes whether its session is live, which sets
  * the hint if so (see `decideProbe`).
  *
+ * Every sync's request reports whether it reached the server, as a
+ * `CONNECTIVITY_EVENT` (`lib/client/offline.ts` shows the page offline by
+ * it). A request unanswered within `SYNC_TIMEOUT_MS` counts as out of
+ * reach, and while the server is, a visible page retries, backing off (see
+ * `retryDelay`). Importing the store also keeps the app's service worker
+ * installed and current (`lib/client/serviceWorker.ts`), which serves the
+ * pages offline.
+ *
  * @module
  */
+import "./serviceWorker.ts";
 import {
   BANK_STORE_KEY,
   type BankStore,
@@ -29,8 +38,15 @@ import {
   parseStore,
   RESYNC_AFTER_MS,
   RETIRED_STORE_KEYS,
+  retryDelay,
+  SYNC_TIMEOUT_MS,
 } from "@lib/common/bankStore.ts";
 import { readViewerKey, viewerUserId } from "@lib/common/viewerCookie.ts";
+import {
+  CONNECTIVITY_EVENT,
+  type ConnectivityDetail,
+  type ServerReach,
+} from "@lib/common/offline.ts";
 import type { SyncPayload } from "@lib/server/sync/payload.ts";
 
 /** Something re-rendering from the copy */
@@ -116,11 +132,74 @@ const announce = async ({ events }: SyncPayload) => {
   }
 };
 
-/** Asks for what changed since `cursor`, or for everything without one */
-const requestSync = (cursor: string | null): Promise<Response> => {
+/** How many syncs in a row couldn't reach the server */
+let unreachableSyncs = 0;
+/** The retry of a sync that couldn't reach the server, if one is due */
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Retries syncing once {@link retryDelay} has passed, unless a retry is due
+ * already or the page is hidden: coming back into view syncs then
+ */
+const scheduleRetry = () => {
+  if (retryTimer !== null || document.visibilityState !== "visible") return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (document.visibilityState === "visible") sync();
+  }, retryDelay(unreachableSyncs));
+};
+
+/** Reports how a sync's request fared, and retries if it found no server */
+const reportReach = (reach: ServerReach) => {
+  const detail: ConnectivityDetail = {
+    reach,
+    syncedAt: current?.syncedAt ?? null,
+  };
+  dispatchEvent(new CustomEvent(CONNECTIVITY_EVENT, { detail }));
+
+  if (reach === "unreachable") {
+    unreachableSyncs++;
+    scheduleRetry();
+    return;
+  }
+  unreachableSyncs = 0;
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+};
+
+/**
+ * A sync's answer: its status, and its payload if it was a success (`null`
+ * for `304 Not Modified` and errors, which carry none)
+ */
+type SyncAnswer = { status: number; payload: SyncPayload | null };
+
+/**
+ * Asks for what changed since `cursor`, or for everything without one,
+ * reading the whole answer, and reports whether the server could be
+ * reached. An answer not read in full within {@link SYNC_TIMEOUT_MS} is
+ * given up on, its body included: one that stalls midway counts as out of
+ * reach like one that never starts, rather than holding up every later
+ * sync behind it.
+ */
+const requestSync = async (cursor: string | null): Promise<SyncAnswer> => {
   const url = new URL("/bank/api/sync", location.origin);
   if (cursor !== null) url.searchParams.set("since", cursor);
-  return fetch(url, { headers: { Accept: "application/json" } });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    const payload = response.ok ? await response.json<SyncPayload>() : null;
+    reportReach("answered");
+    return { status: response.status, payload };
+  } catch (error) {
+    reportReach("unreachable");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 };
 
 /**
@@ -157,25 +236,25 @@ const fetchSync = async (whole: boolean): Promise<boolean> => {
   if (viewerKey === null || !isOwnPage()) return false;
   const base = whole ? null : current;
 
-  const response = await requestSync(base?.cursor ?? null);
+  const { status, payload } = await requestSync(base?.cursor ?? null);
   // Answered for whoever the cookies named when it was sent
   if (!isOwnPage()) return false;
 
-  if (response.status === 304 && base) {
+  if (status === 304 && base) {
     keep({ ...base, syncedAt: Date.now() }, false);
     return true;
   }
-  if (response.status === 401) {
+  if (status === 401) {
     leaveFor("/bank/login");
     return false;
   }
-  if (response.status === 403) {
+  if (status === 403) {
     leaveFor("/bank/banned/");
     return false;
   }
-  if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
+  if (payload === null) throw new Error(`Sync failed: ${status}`);
 
-  return keepAnswer(base, await response.json<SyncPayload>(), viewerKey);
+  return keepAnswer(base, payload, viewerKey);
 };
 
 /**
@@ -185,9 +264,9 @@ const fetchSync = async (whole: boolean): Promise<boolean> => {
  * full sync. Yields whether the copy is now current.
  */
 const probe = async (): Promise<boolean> => {
-  const response = await requestSync(null).catch(() => null);
+  const answer = await requestSync(null).catch(() => null);
   const decision = decideProbe(
-    response?.status ?? null,
+    answer?.status ?? null,
     readViewerKey(document.cookie),
   );
   switch (decision.action) {
@@ -200,15 +279,11 @@ const probe = async (): Promise<boolean> => {
     case "retry":
       return false;
     case "adopt":
-      // Only an answer is adopted, so `response` is one
-      if (response === null) return false;
+      // Only a success is adopted, so it carries a payload
+      if (answer?.payload == null) return false;
       pageViewerKey = decision.viewerKey;
       current = load();
-      return keepAnswer(
-        null,
-        await response.json<SyncPayload>(),
-        decision.viewerKey,
-      );
+      return keepAnswer(null, answer.payload, decision.viewerKey);
   }
 };
 
@@ -279,11 +354,13 @@ addEventListener("pageshow", (event) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  // A page yet to learn its viewer probes again
+  // A page yet to learn its viewer probes again, one that couldn't reach
+  // the server retries
   if (
     pageViewerKey === null ||
     (isOwnPage() &&
-      (!current || Date.now() - current.syncedAt >= RESYNC_AFTER_MS))
+      (!current || unreachableSyncs > 0 ||
+        Date.now() - current.syncedAt >= RESYNC_AFTER_MS))
   ) sync();
 });
 addEventListener("online", () => sync());

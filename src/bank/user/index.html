@@ -68,7 +68,9 @@
     data-role="ban-form"
     hidden
   >
-    <button type="submit" class="bg-red text-sm py-1">{ban_user}</button>
+    <button type="submit" class="bg-red text-sm py-1" data-needs-network>
+      {ban_user}
+    </button>
   </form>
   <form
     method="post"
@@ -76,7 +78,9 @@
     data-role="unban-form"
     hidden
   >
-    <button type="submit" class="bg-green-700 text-sm py-1">{unban_user}</button>
+    <button type="submit" class="bg-green-700 text-sm py-1" data-needs-network>
+      {unban_user}
+    </button>
   </form>
 </div>
 
@@ -133,12 +137,14 @@
           <button
             class="bg-green-600 hover:bg-green-700 px-3 py-1 rounded text-sm font-medium transition-colors"
             data-slot="btn-vouch"
+            data-needs-network
           >
             Vouch
           </button>
           <button
             class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium transition-colors"
             data-slot="btn-revoke"
+            data-needs-network
           >
             Revoke
           </button>
@@ -235,6 +241,9 @@
               class="h-10 w-16"
             ></span>
         </div>
+        <p class="mt-3 text-sm text-yellow-500" data-offline-hint hidden>
+          {offline.hint}
+        </p>
       </main>
       <footer>
         <button
@@ -242,10 +251,16 @@
           data-type="create-btn"
           class="py-1 bg-gray-600 hover:bg-gray-700"
           style="display: none"
+          data-needs-network
         >
           {create}
         </button>
-        <button type="submit" data-type="transfer-btn" class="py-1">
+        <button
+          type="submit"
+          data-type="transfer-btn"
+          class="py-1"
+          data-needs-network
+        >
           {transfer}
         </button>
       </footer>
@@ -304,9 +319,17 @@
             ></span>
           <input name="negative" checked hidden readonly>
         </div>
+        <p class="mt-3 text-sm text-yellow-500" data-offline-hint hidden>
+          {offline.hint}
+        </p>
       </main>
       <footer>
-        <button type="submit" data-type="revoke-btn" class="py-1">
+        <button
+          type="submit"
+          data-type="revoke-btn"
+          class="py-1"
+          data-needs-network
+        >
           {revoke}
         </button>
       </footer>

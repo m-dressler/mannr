@@ -1,3 +1,4 @@
+import "@lib/client/offline.ts";
 import { subscribe } from "@lib/client/bankStore.ts";
 import {
   disablePush,
@@ -9,6 +10,10 @@ import {
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import { BANK_STORE_KEY } from "@lib/common/bankStore.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
+import {
+  CONNECTIVITY_EVENT,
+  type ConnectivityDetail,
+} from "@lib/common/offline.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
 import onDomReady from "@md/on-dom-ready";
 
@@ -31,11 +36,15 @@ const formatJoined = (epochMillisOrSeconds: number) => {
   });
 };
 
+/** The push state last shown; `unknown` is read again once back online */
+let pushState: PushState | "failed" | null = null;
+
 /**
  * Shows the notification texts and buttons for `state`: those whose
  * space-separated `data-push-state` names it.
  */
 const showPushState = (state: PushState | "failed") => {
+  pushState = state;
   document.querySelectorAll<HTMLElement>("[data-push-state]").forEach((el) => {
     el.hidden = !el.dataset.pushState?.split(" ").includes(state);
   });
@@ -43,7 +52,8 @@ const showPushState = (state: PushState | "failed") => {
 
 /**
  * Shows `device`'s state and hands its endpoint to the logout form, which
- * stops pushes to this device on the way out.
+ * stops pushes to this device on the way out. An `unknown` state shows no
+ * text or toggle of its own: offline, the page's offline hint says why.
  */
 const showPushDevice = ({ state, endpoint }: PushDevice) => {
   showPushState(state);
@@ -53,19 +63,26 @@ const showPushDevice = ({ state, endpoint }: PushDevice) => {
   if (input) input.value = endpoint ?? "";
 };
 
-/** Runs a push toggle with its button disabled, showing how it went */
+/**
+ * Runs a push toggle with its button disabled and `aria-busy` (which keeps
+ * the page from reloading onto a new build meanwhile), showing how it went
+ */
 const togglePush = (
   button: HTMLButtonElement,
   toggle: () => Promise<PushDevice>,
 ) => {
   button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   toggle()
     .then(showPushDevice)
     .catch((error) => {
       console.error("Couldn't toggle push notifications", error);
       showPushState("failed");
     })
-    .finally(() => button.disabled = false);
+    .finally(() => {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    });
 };
 
 onDomReady(() => {
@@ -73,9 +90,17 @@ onDomReady(() => {
   document.querySelector('form[action="/bank/logout"]')
     ?.addEventListener("submit", () => localStorage.removeItem(BANK_STORE_KEY));
 
-  getPushDevice().then(showPushDevice).catch((error) => {
-    console.error("Couldn't read push state", error);
-    showPushState("failed");
+  /** Reads and shows this device's push state */
+  const readPushDevice = () =>
+    getPushDevice().then(showPushDevice).catch((error) => {
+      console.error("Couldn't read push state", error);
+      showPushState("failed");
+    });
+  readPushDevice();
+  // Read offline, the state is asked for again once the server answers
+  addEventListener(CONNECTIVITY_EVENT, (event) => {
+    const { reach } = (event as CustomEvent<ConnectivityDetail>).detail;
+    if (reach === "answered" && pushState === "unknown") readPushDevice();
   });
 
   const enable = document.getElementById("push-enable");

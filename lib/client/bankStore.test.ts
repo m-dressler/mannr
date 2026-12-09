@@ -12,10 +12,16 @@ import {
   applyTransactionChange,
   BANK_STORE_KEY,
   type BankStore,
+  SYNC_TIMEOUT_MS,
 } from "@lib/common/bankStore.ts";
+import {
+  CONNECTIVITY_EVENT,
+  type ConnectivityDetail,
+} from "@lib/common/offline.ts";
 import type { SyncPayload } from "@lib/server/sync/payload.ts";
 import type { UserInfo } from "@lib/server/viewer.ts";
 import { assertEquals } from "@std/assert";
+import { FakeTime } from "@std/testing/time";
 
 /** The viewer hints of two users, X and Y */
 const X = "1.0";
@@ -112,7 +118,7 @@ const browser = (
   { cookie, stored, respond = () => new Response(null, { status: 304 }) }: {
     cookie: string | null;
     stored: BankStore | null;
-    respond?: () => Response;
+    respond?: (init?: RequestInit) => Response | Promise<Response>;
   },
 ) => {
   const originals = REPLACED.map((name) =>
@@ -141,11 +147,11 @@ const browser = (
     assign: (url: string) => navigations.push(`assign:${url}`),
     reload: () => navigations.push("reload"),
   });
-  define("fetch", (input: string | URL) => {
+  define("fetch", (input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     fetched.push(url.pathname + url.search);
     // A `respond` that throws rejects, as a fetch failing to arrive does
-    return (async () => respond())();
+    return Promise.resolve().then(() => respond(init));
   });
   define("addEventListener", page.addEventListener.bind(page));
   define("dispatchEvent", page.dispatchEvent.bind(page));
@@ -162,6 +168,19 @@ const browser = (
       page.dispatchEvent(Object.assign(new Event(type), props)),
     /** Fires `type` at the document */
     fireAtDocument: (type: string) => document.dispatchEvent(new Event(type)),
+    /** Shows or hides the page, as switching tabs or apps does */
+    setVisibility: (state: "visible" | "hidden") => {
+      document.visibilityState = state;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    /** The connectivity the store reports, from now on */
+    reports: () => {
+      const reports: ConnectivityDetail[] = [];
+      page.addEventListener(CONNECTIVITY_EVENT, (event) => {
+        reports.push((event as CustomEvent<ConnectivityDetail>).detail);
+      });
+      return reports;
+    },
     [Symbol.dispose]: () => {
       for (const [name, descriptor] of originals) {
         if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -402,4 +421,152 @@ Deno.test("firstSync waits for a sync that succeeds", async () => {
   await settle();
 
   assertEquals(synced, true);
+});
+
+/** A fetch failing to arrive, as offline */
+const unreachable = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+Deno.test("syncs report whether they reached the server, whatever it answered", async () => {
+  let answer: "none" | "error" | "unchanged" = "none";
+  const stored = { ...storeOf(X), syncedAt: 1_000 };
+  using page = browser({
+    cookie: X,
+    stored,
+    respond: () =>
+      answer === "none"
+        ? unreachable()
+        : new Response(null, { status: answer === "error" ? 500 : 304 }),
+  });
+  const { sync } = await loadPage("connectivity");
+  await settle();
+  const reports = page.reports();
+
+  await sync();
+  answer = "error";
+  await sync();
+
+  assertEquals(reports, [
+    { reach: "unreachable", syncedAt: 1_000 },
+    { reach: "answered", syncedAt: 1_000 },
+  ]);
+});
+
+Deno.test("a probe reports when it can't reach the server", async () => {
+  using page = browser({ cookie: null, stored: null, respond: unreachable });
+  const { sync } = await loadPage("connectivity-probe");
+  await settle();
+  const reports = page.reports();
+
+  await sync();
+
+  assertEquals(reports, [{ reach: "unreachable", syncedAt: null }]);
+});
+
+Deno.test("a sync that can't reach the server is retried, backing off, until it answers", async () => {
+  using time = new FakeTime();
+  let failures = 3;
+  using page = browser({
+    cookie: X,
+    stored: storeOf(X),
+    respond: () =>
+      failures-- > 0 ? unreachable() : new Response(null, { status: 304 }),
+  });
+  await loadPage("retry");
+  await time.tickAsync(0);
+  assertEquals(page.fetched.length, 1);
+
+  await time.tickAsync(1_999);
+  assertEquals(page.fetched.length, 1);
+  await time.tickAsync(1);
+  assertEquals(page.fetched.length, 2);
+  await time.tickAsync(5_000);
+  assertEquals(page.fetched.length, 3);
+  await time.tickAsync(15_000);
+  assertEquals(page.fetched.length, 4); // Answered
+
+  await time.tickAsync(120_000);
+  assertEquals(page.fetched.length, 4);
+});
+
+Deno.test("a hidden page doesn't retry; coming back into view syncs at once", async () => {
+  using time = new FakeTime();
+  using page = browser({ cookie: X, stored: storeOf(X), respond: unreachable });
+  page.setVisibility("hidden");
+  await loadPage("retry-hidden");
+  await time.tickAsync(0);
+
+  await time.tickAsync(20_000);
+  assertEquals(page.fetched.length, 1);
+
+  // Within RESYNC_AFTER_MS of loading: only the failure makes it sync
+  page.setVisibility("visible");
+  await time.tickAsync(0);
+  assertEquals(page.fetched.length, 2);
+});
+
+Deno.test("a sync left unanswered counts as unreachable once it times out", async () => {
+  using time = new FakeTime();
+  let aborted = false;
+  using page = browser({
+    cookie: X,
+    stored: storeOf(X),
+    // A connection that never answers, until the request is given up on
+    respond: (init) =>
+      new Promise((_, reject) =>
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(init.signal?.reason);
+        })
+      ),
+  });
+  const reports = page.reports();
+  await loadPage("timeout");
+
+  await time.tickAsync(SYNC_TIMEOUT_MS - 1);
+  assertEquals(reports, []);
+  await time.tickAsync(1);
+  await time.tickAsync(0); // The rejection's own hops
+
+  assertEquals(aborted, true);
+  assertEquals(reports.map(({ reach }) => reach), ["unreachable"]);
+});
+
+Deno.test("a sync whose answer stalls after its headers counts as unreachable, and later syncs still run", async () => {
+  using time = new FakeTime();
+  let stall = true;
+  using page = browser({
+    cookie: X,
+    stored: storeOf(X),
+    // Headers arrive, the body never finishes; giving up on the request
+    // errors the body, as a real fetch's does
+    respond: (init) => {
+      if (!stall) return new Response(null, { status: 304 });
+      const body = new ReadableStream({
+        start: (controller) => {
+          controller.enqueue(new TextEncoder().encode('{"cursor":'));
+          init?.signal?.addEventListener(
+            "abort",
+            () => controller.error(init.signal?.reason),
+          );
+        },
+      });
+      return new Response(body, {
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+  const reports = page.reports();
+  const { sync } = await loadPage("stalled-body");
+
+  await time.tickAsync(SYNC_TIMEOUT_MS);
+  await time.tickAsync(0);
+  assertEquals(reports.map(({ reach }) => reach), ["unreachable"]);
+
+  stall = false;
+  const synced = sync();
+  await time.tickAsync(0);
+  assertEquals(await synced, true);
+  assertEquals(page.fetched.length, 2);
 });
