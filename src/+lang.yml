@@ -2,7 +2,9 @@ $defaultLanguage: en
 
 global:
   pageName: "Mannr"
-  mps: "MPs"
+  # The currency's full name, for prose and the MP sign's title. Amounts on
+  # screen use the sign (.mps in style.css), text-only places "MP 50"
+  # (lib/common/mps.ts)
   mps_name: "Masculinity Points"
 
   # Default for the head tags in +layout.html. A page becomes an article — and

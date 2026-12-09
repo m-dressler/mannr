@@ -153,7 +153,7 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
     // Prevent self-transfers
     if (recipientUser.id === ctx.data.token.userId) {
       throw new ApiError(
-        "Cannot transfer MPs to yourself",
+        "Cannot transfer Masculinity Points to yourself",
         400,
         "self_transfer",
       );
@@ -181,7 +181,7 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
     const availableBalance = senderUser.mps - senderUser.reserved_mps;
     if (availableBalance < actualDelta) {
       throw new ApiError(
-        `Insufficient balance. Available: ${availableBalance} MT, Required: ${actualDelta} MT`,
+        `Insufficient balance. Available: MP ${availableBalance}, Required: MP ${actualDelta}`,
         400,
         "insufficient_balance",
       );
