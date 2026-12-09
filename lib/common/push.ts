@@ -17,10 +17,39 @@ export type PushNotification = {
  */
 export type PushMessage = { web_push: 8030; notification: PushNotification };
 
-/** Wraps `notification` as a {@link PushMessage} */
+/**
+ * The most characters of a notification's title and body that get sent.
+ * Text can be user-written (reasons) and a push carries at most ~4 kB, so
+ * longer text is cut rather than the whole push failing. Even in the worst
+ * case (characters JSON escapes to 6 bytes each) both together stay well
+ * within one push.
+ */
+export const MAX_TITLE_CHARACTERS = 100;
+/** See {@link MAX_TITLE_CHARACTERS} */
+export const MAX_BODY_CHARACTERS = 300;
+
+/**
+ * `text` cut to at most `max` characters, ending in "…" when cut. Counts
+ * code points, so it never splits a character such as an emoji in half.
+ */
+const truncate = (text: string, max: number): string => {
+  const characters = [...text];
+  return characters.length <= max
+    ? text
+    : `${characters.slice(0, max - 1).join("")}…`;
+};
+
+/**
+ * Wraps `notification` as a {@link PushMessage}, its title and body cut to
+ * {@link MAX_TITLE_CHARACTERS} and {@link MAX_BODY_CHARACTERS}
+ */
 export const toPushMessage = (notification: PushNotification): PushMessage => ({
   web_push: 8030,
-  notification,
+  notification: {
+    ...notification,
+    title: truncate(notification.title, MAX_TITLE_CHARACTERS),
+    body: truncate(notification.body, MAX_BODY_CHARACTERS),
+  },
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
