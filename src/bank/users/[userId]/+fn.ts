@@ -9,6 +9,7 @@ import {
 import { getLocale } from "@lib/server/locale.ts";
 import { template } from "@lib/server/template.ts";
 import { isValidDelta } from "@lib/server/transaction/delta.ts";
+import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import { calculateRequiredVouches } from "@lib/server/transaction/requiredVouches.ts";
 import { vouchTransaction } from "@lib/server/transaction/vouch.ts";
 import { toUiUser } from "@lib/server/user.ts";
@@ -317,6 +318,14 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
     if (vouchResult.error) console.error(vouchResult);
     else vouchCount = 1;
   }
+
+  ctx.waitUntil(notifyTransactionEvent(
+    ctx.env,
+    { type: "created", transaction, active: isActive, vouchCount },
+    createdByUserId,
+    new URL(ctx.request.url).origin,
+    Date.now(),
+  ));
 
   const toastName = isActive ? "transaction_success" : "transaction_created";
   // Same `vouch_count` as the history endpoint, so the UI can list it as-is
