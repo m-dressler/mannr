@@ -120,11 +120,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   let emailSendError: Error | null = null;
 
   if (user) {
-    jwt = await createToken(env.APP_SECRET, "15m", {
+    jwt = await createToken(env.APP_SECRET, 15 * 60, {
       email,
       userId: user.id,
       roles: user.roles,
-    });
+    }, Date.now());
 
     // Store the token as valid for single-use verification
     tokenStoreError = await storeValidToken(jwt, env.APP_SECRET, env.KV) ??

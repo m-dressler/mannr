@@ -40,6 +40,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
         env.APP_SECRET,
         { email, userId, roles },
         url.hostname,
+        Date.now(),
       ),
       Location: "/bank",
     },

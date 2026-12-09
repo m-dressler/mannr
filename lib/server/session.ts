@@ -31,19 +31,24 @@ export const isSessionRevoked = (
   sessionsValidAfter: number | null,
 ): boolean => sessionsValidAfter !== null && iat * 1000 < sessionsValidAfter;
 
+/** Lifetime of a session token and its cookie, in seconds */
+const SESSION_LIFETIME_SECONDS = SESSION_TOKEN_AGE_DAYS * 24 * 3600;
+
 /**
- * Signs a session token and returns the `Set-Cookie` value carrying it. The
- * token's expiry and the cookie's lifetime come from the same number here,
- * so they can't drift apart between logging in and renewing.
+ * Signs a session token issued at `now` (epoch ms) and returns the
+ * `Set-Cookie` value carrying it. The token's expiry and the cookie's
+ * lifetime come from the same number here, so they can't drift apart
+ * between logging in and renewing.
  */
 export const createSession = async (
   appSecret: string,
   payload: TokenPayload,
   hostname: string,
+  now: number,
 ): Promise<string> =>
   createSessionCookie(
-    await createToken(appSecret, `${SESSION_TOKEN_AGE_DAYS}d`, payload),
-    { maxAge: SESSION_TOKEN_AGE_DAYS * 24 * 3600, hostname },
+    await createToken(appSecret, SESSION_LIFETIME_SECONDS, payload, now),
+    { maxAge: SESSION_LIFETIME_SECONDS, hostname },
   );
 
 /**

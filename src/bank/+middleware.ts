@@ -113,11 +113,16 @@ export const onRequest: PagesFunction<Env> = async ({
   const response = isSessionDueForRenewal(issuedAt, now)
     ? withSessionCookie(
       await next(),
-      await createSession(env.APP_SECRET, {
-        email: verifyResult.payload.email,
-        userId: verifyResult.payload.userId,
-        roles: live.roles,
-      }, url.hostname),
+      await createSession(
+        env.APP_SECRET,
+        {
+          email: verifyResult.payload.email,
+          userId: verifyResult.payload.userId,
+          roles: live.roles,
+        },
+        url.hostname,
+        now,
+      ),
     )
     : await next();
   if (!response.headers.get("Content-Type")?.includes("application/json")) {

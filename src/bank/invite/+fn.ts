@@ -14,7 +14,8 @@ import { BankData } from "../+types.ts";
 const EMAIL_VALIDATION_REGEX =
   /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|.(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 
-const INVITE_TOKEN_TTL = "7d";
+/** Lifetime of an invite link, in seconds */
+const INVITE_TOKEN_TTL = 7 * 24 * 3600;
 const INVITE_TOKEN_TTL_LABEL = "7 days";
 
 const ACCESS_PLATFORM_BIT = Number(
@@ -128,7 +129,7 @@ export const onRequestPost = forwardErrors<Env, string, BankData>(
       email,
       userId: created.id,
       roles: grantableRoles,
-    });
+    }, Date.now());
     const tokenStoreError = await storeValidToken(
       jwt,
       ctx.env.APP_SECRET,
