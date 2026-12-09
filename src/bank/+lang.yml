@@ -1,6 +1,8 @@
 $defaultLanguage: en
 
 global:
+  # See `section` in src/+lang.yml
+  section: bank
 
 en:
   bank: Bank
@@ -23,15 +25,19 @@ en:
       you're back to day 1, like a boy.
     rewards: "The Bank pays for relentless devotion:"
     day: Day
-    repeat: After that, every {days} days pays another {mps} MPs.
+    repeat: After that, every {days} days pays another {mps} Masculinity Points.
     close: Got it
   invited_by: Invited by
   you_invited: You invited
   invite_someone: Invite someone
   notifications:
     title: Notifications
-    "off": Get pinged on this device when MPs come your way, or leave it.
-    "on": This device gets pinged when MPs come your way, or leave it.
+    "off": >-
+      Get pinged on this device when Masculinity Points come your way, or
+      leave it.
+    "on": >-
+      This device gets pinged when Masculinity Points come your way, or
+      leave it.
     enable: Turn on
     disable: Turn off
     unsupported: >-
@@ -41,6 +47,7 @@ en:
       You blocked notifications for Mannr. Unblock them in your browser or
       system settings, then come back like a man.
     failed: Something broke. Try again.
+  sessions: Sessions
   log_out: Log out
   log_out_everywhere: Log out everywhere
   log_out_everywhere_help: >-
@@ -53,20 +60,20 @@ en:
       name: "Access Platform"
       description: "Can log in and view the Mannr platform"
     - id: transfer_mt
-      name: "Transfer MT"
-      description: "Can transfer MPs from their own account to someone else"
+      name: "Transfer MP"
+      description: "Can transfer Masculinity Points from their own account to someone else"
     - id: vouch_mt
-      name: "Vouch MT"
-      description: "Can vouch for an MT creation (4)"
+      name: "Vouch MP"
+      description: "Can vouch for newly created Masculinity Points (4)"
     - id: invite_user
       name: "Invite User"
       description: "Can add someone new to the Mannr platform"
     - id: create_mt
-      name: "Create MT"
-      description: "Can create new MPs for special events which need to be vouched for (2)"
+      name: "Create MP"
+      description: "Can create new Masculinity Points for special events, which need to be vouched for (2)"
     - id: ban_users
       name: "Ban Users"
       description: "Can remove access from the Mannr platform"
     - id: revoke_transaction
       name: "Revoke Transaction"
-      description: "Can revoke transactions and reverse their MT effects"
+      description: "Can revoke transactions and reverse the Masculinity Points they moved"

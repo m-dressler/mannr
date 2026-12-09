@@ -60,8 +60,8 @@ Deno.test("created: a transfer notifies the recipient of the MPs they got", () =
     )),
     [{
       userId: ALINA,
-      title: "+50 MPs",
-      body: "Samuel sent you 50 MPs: Exercise",
+      title: "+MP 50",
+      body: "Samuel sent you MP 50: Exercise",
     }],
   );
 });
@@ -86,8 +86,8 @@ Deno.test("created: taking MPs by transfer notifies whoever lost them", () => {
     )),
     [{
       userId: ALINA,
-      title: "-50 MPs",
-      body: "Samuel took 50 MPs from you: Lazy",
+      title: "-MP 50",
+      body: "Samuel took MP 50 from you: Lazy",
     }],
   );
 });
@@ -108,7 +108,7 @@ Deno.test("created: a pending mint asks its subject to round up vouches", () => 
     [{
       userId: ALINA,
       title: "Vouches needed",
-      body: "Selina minted you +50 MPs for Exercise. Round up 1 more vouch.",
+      body: "Selina minted you +MP 50 for Exercise. Round up 1 more vouch.",
     }],
   );
 });
@@ -127,7 +127,7 @@ Deno.test("created: the vouches still needed are counted, in plural too", () => 
   );
   assertEquals(
     notification.body,
-    "Selina minted you -1,000 MPs for Lost a bet. Round up 3 more vouches.",
+    "Selina minted you -MP 1,000 for Lost a bet. Round up 3 more vouches.",
   );
 });
 
@@ -166,7 +166,7 @@ Deno.test("vouched: a vouch short of approval tells the creator the count", () =
     [{
       userId: SAMUEL,
       title: "1/2 vouches",
-      body: "Selina vouched for your mint to Alina: +50 MPs for Exercise",
+      body: "Selina vouched for your mint to Alina: +MP 50 for Exercise",
     }],
   );
 });
@@ -186,11 +186,11 @@ Deno.test("vouched: the approving vouch tells the subject and the creator", () =
       ORIGIN,
     )),
     [
-      { userId: ALINA, title: "+50 MPs", body: "Vouched through: Exercise" },
+      { userId: ALINA, title: "+MP 50", body: "Vouched through: Exercise" },
       {
         userId: SAMUEL,
         title: "Mint approved",
-        body: "Your mint to Alina went through: +50 MPs for Exercise",
+        body: "Your mint to Alina went through: +MP 50 for Exercise",
       },
     ],
   );
@@ -218,7 +218,7 @@ Deno.test("vouched: a subject accepting their own penalty only tells the creator
     [{
       userId: SAMUEL,
       title: "Mint approved",
-      body: "Your mint to Alina went through: -50 MPs for Lazy",
+      body: "Your mint to Alina went through: -MP 50 for Lazy",
     }],
   );
 });
@@ -238,7 +238,7 @@ Deno.test("vouched: a creator who's also the subject hears it once", () => {
       nameOf,
       ORIGIN,
     )),
-    [{ userId: ALINA, title: "+50 MPs", body: "Vouched through: Exercise" }],
+    [{ userId: ALINA, title: "+MP 50", body: "Vouched through: Exercise" }],
   );
 });
 
@@ -258,7 +258,7 @@ Deno.test("vouched: progress on your mint to yourself says so", () => {
   );
   assertEquals(
     notification.body,
-    "Selina vouched for your mint to yourself: +50 MPs for Exercise",
+    "Selina vouched for your mint to yourself: +MP 50 for Exercise",
   );
 });
 
@@ -304,8 +304,8 @@ Deno.test("revoked: reversing a transfer tells both parties what it did to them"
       ORIGIN,
     )),
     [
-      { userId: ALINA, title: "-50 MPs", body: "Mauritz revoked Exercise" },
-      { userId: SAMUEL, title: "+50 MPs", body: "Mauritz revoked Exercise" },
+      { userId: ALINA, title: "-MP 50", body: "Mauritz revoked Exercise" },
+      { userId: SAMUEL, title: "+MP 50", body: "Mauritz revoked Exercise" },
     ],
   );
 });
@@ -324,11 +324,11 @@ Deno.test("revoked: reversing a mint tells the subject and the creator", () => {
       ORIGIN,
     )),
     [
-      { userId: ALINA, title: "-50 MPs", body: "Mauritz revoked Exercise" },
+      { userId: ALINA, title: "-MP 50", body: "Mauritz revoked Exercise" },
       {
         userId: SELINA,
         title: "Mint revoked",
-        body: "Mauritz revoked your mint to Alina: +50 MPs for Exercise",
+        body: "Mauritz revoked your mint to Alina: +MP 50 for Exercise",
       },
     ],
   );
@@ -350,7 +350,7 @@ Deno.test("revoked: a pending mint only tells the creator; no MPs moved", () => 
     [{
       userId: SELINA,
       title: "Mint revoked",
-      body: "Mauritz revoked your mint to Alina: +50 MPs for Exercise",
+      body: "Mauritz revoked your mint to Alina: +MP 50 for Exercise",
     }],
   );
 });
@@ -390,7 +390,7 @@ Deno.test("revoked: the revoker's reason is passed on", () => {
   );
   assertEquals(
     creator.notification.body,
-    'Mauritz revoked your mint to Alina: +50 MPs for Exercise: "Never happened"',
+    'Mauritz revoked your mint to Alina: +MP 50 for Exercise: "Never happened"',
   );
 });
 

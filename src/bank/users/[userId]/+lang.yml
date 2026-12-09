@@ -1,12 +1,12 @@
 en:
-  send_mps: Send Tokens
-  send_mps_to: Send MPs to {name}
+  send_mps: Send Masculinity Points
+  send_mps_to: Send Masculinity Points to {name}
   transfer: Transfer
   create: Create
   revoke: Revoke
   reason: Reason
   available_balance: Available balance
-  revoke_mps: Revoke Tokens from {name}
+  revoke_mps: Revoke Masculinity Points from {name}
   transaction_history: Transaction History
   received: Received
   sent: Sent
@@ -18,7 +18,7 @@ en:
   toast:
     transaction_success: Transaction successful!
     transaction_created: Transaction created and pending vouches
-    mps_updated: "{name}'s MPs have been updated"
+    mps_updated: "{name}'s Masculinity Points have been updated"
     user_banned: User banned
     user_unbanned: User unbanned
     errors:
@@ -37,7 +37,7 @@ en:
       - name: transaction_failed
         message: Failed to create transaction. Please try again.
       - name: self_transfer
-        message: Cannot transfer MPs to yourself.
+        message: Cannot transfer Masculinity Points to yourself.
       - name: ban_self
         message: You can't ban yourself.
       - name: ban_peer

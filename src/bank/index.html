@@ -26,7 +26,7 @@
 
 <h1>{leaderboard}</h1>
 <ol
-  class="grid gap-8 grid-cols-3 max-w-lg"
+  class="grid gap-4 sm:gap-8 grid-cols-3 max-w-lg"
   data-type="leaderboard"
   data-hide-on-search
 >
@@ -41,20 +41,20 @@
         />
         <h4 class="text-lg font-bold"
           style="view-transition-name: user-name"></h4>
-        <p class="text-gray-500 text-s" style="view-transition-name: user-info">
-          {mps}
+        <p class="text-gray-500 whitespace-nowrap" style="view-transition-name: user-info">
+          <abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span>
         </p>
       </a>
     </li>
   </template>
 </ol>
 
-<div>
-  <search class="flex items-center gap-1 mt-6 mb-1">
+<div class="w-full max-w-xs">
+  <search class="flex items-center gap-2 mt-6 mb-1">
     <input
       type="search"
       id="user-search"
-      class="grow h-6 px-1"
+      class="grow h-10"
       placeholder="{search_users}"
     >
     <img
@@ -65,28 +65,28 @@
     >
   </search>
 
-  <table data-type="user-list" class="mt-2">
+  <table data-type="user-list" class="mt-2 w-full">
     <template>
       <tr>
-        <td class="p-1 pr-2 align-middle">
-          <img
-            src=""
-            alt="User Image"
-            class="rounded-full border-main border-2 w-8 h-8"
-            style="view-transition-name: user-avatar"
-          />
-        </td>
-        <td class="pr-2 align-middle">
-          <a href="/bank/users/" class="flex items-center">
-            <h4 class="text-lg font-bold"
+        <td>
+          <!-- The whole row is the link: a finger-sized target, not just the name -->
+          <a
+            href="/bank/users/"
+            class="grid grid-cols-[2rem_1fr_auto] items-center gap-3 min-h-12 px-1 rounded-md hover:bg-main/5"
+          >
+            <img
+              src=""
+              alt=""
+              class="rounded-full border-main border-2 w-8 h-8"
+              style="view-transition-name: user-avatar"
+            />
+            <h4 class="text-lg font-bold truncate"
               style="view-transition-name: user-name"></h4>
+            <p class="text-gray-500 whitespace-nowrap"
+              style="view-transition-name: user-info">
+              <abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span>
+            </p>
           </a>
-        </td>
-        <td class="align-middle">
-          <p class="text-gray-500 text-s"
-            style="view-transition-name: user-info">
-          {mps}
-        </p>
         </td>
       </tr>
     </template>
@@ -116,8 +116,8 @@
         <ul id="streak-reward-list" class="mb-3">
           <template>
             <li class="flex justify-between gap-4">
-              <span>{streak_info.day}</span>
-              <em>{mps}</em>
+              <span data-type="day">{streak_info.day}</span>
+              <em><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
             </li>
           </template>
         </ul>

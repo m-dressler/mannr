@@ -2,12 +2,19 @@
 <html lang="{cf:lang}">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
     <title><slot name="title">{pageName}</slot></title>
     <meta name="description" content="{description}" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="shortcut icon" href="/logo.svg" />
+    <link rel="apple-touch-icon" href="/logos/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <!-- The header's colour (--color-background-light), so browser and
+         system bars continue it; manifest.json's theme_color matches -->
+    <meta name="theme-color" content="#450e0e" />
     <meta property="og:site_name" content="{pageName}" />
     <meta property="og:type" content="{og_type}" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -19,25 +26,17 @@
     </slot>
     <slot name="head" />
   </head>
-  <body>
+  <body data-section="{section}">
     <header style="view-transition-name: header">
-      <nav class="flex gap-4">
-        <a
-          href="/"
-          class="inline-flex items-center gap-2 text-main no-underline visited:text-main"
-        >
-          <img src="/logo.svg" class="h-8" alt="Logo" /><span>{pageName}</span>
+      <nav class="flex items-center gap-2">
+        <a href="/" class="brand">
+          <img src="/logo.svg" class="h-8" alt="" /><span>{pageName}</span>
         </a>
-        <a
-          href="/bank"
-          class="inline-flex items-center gap-2 text-main underline visited:text-main ml-5"
-        >
-          {bank}
-        </a>
+        <a href="/bank" class="nav-link" data-nav="bank">{bank}</a>
         <slot name="header" />
       </nav>
     </header>
-    <main class="py-2">
+    <main>
       <slot />
     </main>
     <footer style="view-transition-name: footer">

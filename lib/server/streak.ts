@@ -1,11 +1,9 @@
+import { BANK_USER_ID } from "@lib/common/displayName.ts";
 import {
   advanceStreak,
   getStreakReward,
   type Streak,
 } from "@lib/common/streak.ts";
-
-/** The id of the Bank user that mints streak rewards */
-const BANK_USER_ID = 0;
 
 /** A parameterized SQL statement, kept as data so tests can run it on plain SQLite */
 export type Statement = { sql: string; params: Array<string | number | null> };

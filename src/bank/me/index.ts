@@ -7,12 +7,14 @@ import {
   type PushState,
 } from "@lib/client/push.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
+import { toAmountParts } from "@lib/common/mps.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
 import onDomReady from "@md/on-dom-ready";
 
 replaceProfilePicture();
 
-const formatMps = (n: number) => `${new Intl.NumberFormat().format(n)} MPs`;
+/** A balance's number; the MP sign before it is in the markup */
+const formatMps = (n: number) => toAmountParts(n).amount;
 
 const formatJoined = (epochMillisOrSeconds: number) => {
   if (!epochMillisOrSeconds) return "–";
@@ -120,7 +122,12 @@ onDomReady(async () => {
   setText("stat-invited", `${userInfo.invited_count}`);
   toggleGroup("data-show-if-invited", userInfo.invited_count > 0);
 
-  for (const role of Object.values(ROLES)) {
+  // The roles list starts collapsed, so its summary says how many are held
+  const roles = Object.values(ROLES);
+  const held = roles.filter((role) => hasRole(userInfo.roles, role)).length;
+  setText("roles-count", `· ${held} of ${roles.length}`);
+
+  for (const role of roles) {
     const row = document.getElementById(`role-row-${role}`);
     if (!row) continue;
     const has = hasRole(userInfo.roles, role);

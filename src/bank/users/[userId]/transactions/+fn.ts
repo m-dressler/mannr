@@ -1,3 +1,4 @@
+import { displayName } from "@lib/common/displayName.ts";
 import {
   getTransactionDirection,
   parseTransactionDirection,
@@ -73,12 +74,10 @@ export const onRequestGet: PagesFunction<Env, "userId", BankData> = async ({
   if (userIds.size > 0) {
     const placeholders = Array(userIds.size).fill("?").join(",");
     const users = await env.DB.prepare(
-      `SELECT id, first_name, last_name FROM users WHERE id IN (${placeholders})`,
-    ).bind(...userIds).all<
-      { id: number; first_name: string; last_name: string }
-    >();
+      `SELECT id, first_name FROM users WHERE id IN (${placeholders})`,
+    ).bind(...userIds).all<{ id: number; first_name: string }>();
     for (const u of users.results) {
-      userNames.set(u.id, `${u.first_name} ${u.last_name}`);
+      userNames.set(u.id, displayName(u));
     }
   }
 

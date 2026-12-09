@@ -45,7 +45,7 @@
   class="text-gray-500 mb-2"
   style="view-transition-name: user-info- [GRAVATAR_ID]"
 >
-  <span data-mps="[BALANCE]">[TOKENS]</span> {mps}
+  <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps="[BALANCE]">[TOKENS]</span>
 </p>
 <div class="grid gap-4 mb-8 grid-cols-2 w-30">
   <button title="{send_mps}" data-dialog="send-mps-modal" class="p-2">
@@ -110,27 +110,29 @@
   </div>
   <ul id="transactions-list" class="list-none p-0 space-y-3">
     <template id="transaction-template">
-      <li class="bg-background-light rounded-lg p-4 border border-gray-700">
+      <li class="bg-background-light rounded-lg p-3 border border-gray-700">
         <div
-          class="flex justify-between items-center mb-2 text-sm text-slate-300"
+          class="flex justify-between items-center gap-2 mb-2 text-sm text-slate-300"
         >
-          <p>
+          <p class="min-w-0">
             <span data-slot="incoming" class="hidden">{global.from}</span>
             <span data-slot="outgoing" class="hidden">{global.to}</span>
             <span data-slot="creator"></span>
-            {global.at}
-            <time data-slot="date"></time>
+            <span aria-hidden="true">·</span>
+            <time data-slot="date" class="whitespace-nowrap"></time>
           </p>
           <span
-            class="badge px-2 py-1 rounded text-xs font-semibold uppercase text-white"
+            class="badge shrink-0 px-2 py-1 rounded text-xs font-semibold uppercase text-white"
             data-slot="status-badge"
           >
             <span data-slot="status-text"></span>
           </span>
         </div>
-        <div class="flex justify-between">
-          <p class="text-lg font-medium" data-slot="reason"></p>
-          <p class="font-bold text-lg" data-slot="delta"></p>
+        <div class="flex justify-between gap-3">
+          <p class="min-w-0 text-lg font-medium break-words" data-slot="reason"></p>
+          <p class="shrink-0 font-bold text-lg whitespace-nowrap" data-slot="delta">
+            <span data-slot="delta-sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-slot="delta-amount"></span>
+          </p>
         </div>
         <div
           class="flex gap-2 mt-3 pt-3 border-t border-gray-700 text-white"
@@ -170,8 +172,8 @@
         <ul id="streak-reward-list" class="mb-3">
           <template>
             <li class="flex justify-between gap-4">
-              <span>{streak_info.day}</span>
-              <em>{mps}</em>
+              <span data-type="day">{streak_info.day}</span>
+              <em><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
             </li>
           </template>
         </ul>
@@ -202,7 +204,7 @@
           <input
             type="search"
             id="send-mps-search"
-            class="grow h-6 px-1"
+            class="grow h-10"
             placeholder="{global.search_placeholder}"
           >
           <img
@@ -219,29 +221,29 @@
           <template>
             <li>
               <label
-                class="has-[input:checked]:text-red flex gap-2 justify-between"
+                class="has-[input:checked]:text-red flex items-center gap-2 justify-between min-h-11 cursor-pointer"
               >
                 <input type="radio" name="reason" value="id:" class="hidden">
-                <span>Name</span>
-                <em>{mps}</em>
+                <span data-type="name">Name</span>
+                <em><span data-type="sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
               </label>
             </li>
           </template>
         </ol>
-        <div class="w-full flex gap-1 pt-3 mt-5 border-t border-t-gray-50">
+        <div class="w-full flex items-center gap-2 pt-3 mt-5 border-t border-t-gray-50">
           <input
             name="reason"
             type="text"
             placeholder="{custom_reason}"
-            class="h-6 px-1 grow w-auto"
+            class="h-10 grow w-auto min-w-0"
           >
-          <input
-            name="delta"
-            type="number"
-            min="1"
-            placeholder="10"
-            class="h-6 px-1 w-10"
-          >{mps}
+          <span class="whitespace-nowrap"><abbr class="mps" title="{mps_name}">MP</abbr><input
+              name="delta"
+              type="number"
+              min="1"
+              placeholder="10"
+              class="h-10 w-16"
+            ></span>
         </div>
       </main>
       <footer>
@@ -269,7 +271,7 @@
           <input
             type="search"
             id="revoke-mps-search"
-            class="grow h-6 px-1"
+            class="grow h-10"
             placeholder="{global.search_placeholder}"
           >
           <img
@@ -286,29 +288,29 @@
           <template>
             <li>
               <label
-                class="has-[input:checked]:text-red flex gap-2 justify-between"
+                class="has-[input:checked]:text-red flex items-center gap-2 justify-between min-h-11 cursor-pointer"
               >
                 <input type="radio" name="reason" value="id:" class="hidden">
-                <span>Name</span>
-                <em>{mps}</em>
+                <span data-type="name">Name</span>
+                <em><span data-type="sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-type="amount"></span></em>
               </label>
             </li>
           </template>
         </ol>
-        <div class="w-full flex gap-1 pt-3 mt-5 border-t border-t-gray-50">
+        <div class="w-full flex items-center gap-2 pt-3 mt-5 border-t border-t-gray-50">
           <input
             name="reason"
             type="text"
             placeholder="{custom_reason}"
-            class="h-6 px-1 grow w-auto"
+            class="h-10 grow w-auto min-w-0"
           >
-          <span>-<input
+          <span class="whitespace-nowrap">-<abbr class="mps" title="{mps_name}">MP</abbr><input
               name="delta"
               type="number"
               min="1"
               placeholder="10"
-              class="h-6 px-1 w-10"
-            ></span>{mps}
+              class="h-10 w-16"
+            ></span>
           <input name="negative" checked hidden readonly>
         </div>
       </main>

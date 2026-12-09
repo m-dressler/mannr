@@ -18,6 +18,13 @@
   animation: fade 0.25s ease both;
 }
 
+/* A bottom sheet rising into view (dialog.modal on phones) */
+@keyframes sheet-up {
+  from {
+    translate: 0 100%;
+  }
+}
+
 @keyframes fade {
   from {
     opacity: 0;
@@ -33,12 +40,24 @@
     @apply flex flex-col min-h-dvh bg-background text-main;
   }
 
+  /*
+   * The page draws edge to edge (viewport-fit=cover), so on phones with a
+   * notch or home indicator the edges pad themselves clear of them: the
+   * header behind the status bar, whatever comes last above the home
+   * indicator. env() is 0 everywhere else.
+   */
   header {
-    @apply p-2 bg-background-light;
+    @apply bg-background-light;
+    padding: max(0.5rem, env(safe-area-inset-top))
+      max(0.5rem, env(safe-area-inset-right)) 0.5rem
+      max(0.5rem, env(safe-area-inset-left));
   }
 
   main {
-    @apply flex flex-col justify-center items-center grow px-8;
+    @apply flex flex-col justify-center items-center grow px-4 sm:px-8 py-6;
+  }
+  body[data-section="bank"] > main {
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
   }
   main h1 {
     @apply text-3xl font-bold mb-4;
@@ -59,9 +78,10 @@
     @apply bg-gray-700 cursor-not-allowed;
   }
 
+  /* 16px text on phones: iOS zooms the page into any smaller input on focus */
   input {
-    @apply border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none
-      focus:ring-2 focus:ring-blue-500;
+    @apply border border-gray-300 rounded px-3 py-2 text-base sm:text-sm
+      focus:outline-none focus:ring-2 focus:ring-blue-500;
   }
   input[type="number"] {
     @apply [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none
@@ -69,7 +89,28 @@
   }
 
   footer {
-    @apply p-4 bg-background-light;
+    @apply p-3 bg-background-light text-center text-sm text-main/60;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  header .brand {
+    @apply inline-flex items-center gap-2 mr-2 font-semibold text-main
+      no-underline visited:text-main;
+  }
+
+  header .nav-link {
+    @apply px-3 py-1 rounded-md text-main/70 no-underline visited:text-main/70
+      hover:text-main hover:bg-main/10 transition-colors;
+  }
+
+  /* The nav item of the section the page belongs to */
+  body[data-section="bank"] header [data-nav="bank"] {
+    @apply text-main bg-main/10;
+  }
+
+  /* The bank is an app, not a page: no footer under it */
+  body[data-section="bank"] > footer {
+    @apply hidden;
   }
 
   a {
@@ -136,9 +177,54 @@
       hover:underline;
   }
 
+  /**
+   * The MP currency sign: "MP" with the P's stem laid over the M's right one
+   * and the M struck through from stem to stem, a bar about as heavy as the
+   * stems. It is a font's own letters, so it follows the size and colour
+   * around it; write it as
+   * <abbr class="mps" title="Masculinity Points">MP</abbr>.
+   *
+   * It's set in Helvetica rather than the page's Trebuchet MS, whose splayed
+   * M makes a poor sign, falling back to its look-alikes Roboto (Android) and
+   * Arial (Windows); Trebuchet only where none of them exists. The pull and
+   * the clip are em offsets measured against all four: at these, each one's
+   * stems overlap and the strike ends inside them.
+   */
+  .mps {
+    @apply relative inline-block no-underline;
+    font-family: Helvetica, Roboto, Arial, "Trebuchet MS", sans-serif;
+    /* Upright like any currency sign, also among italic amounts */
+    font-style: normal;
+    margin-right: 0.06em;
+  }
+  .mps::first-letter {
+    /* Pulls the P left until its stem lies on the M's right one */
+    letter-spacing: -0.26em;
+  }
+  .mps::after {
+    /*
+     * A second M exactly over the first, for its strike-through: unlike the
+     * real M's, it can be clipped to start inside the left stem instead of
+     * jutting out like a minus. Its glyph stays visible (Chromium paints the
+     * strike in the fill colour), merging with the real M's.
+     */
+    content: "M" / "";
+    @apply absolute left-0 top-0 pointer-events-none;
+    text-decoration-line: line-through;
+    text-decoration-thickness: 0.09em;
+    text-decoration-skip-ink: none;
+    clip-path: inset(0 0.13em 0 0.095em);
+  }
+
   dialog.modal[open] {
     @apply mx-auto my-auto bg-transparent items-center justify-center p-4 z-10
       text-white;
+  }
+
+  /* Touch screens focus the dialog as a whole (src/js/dialog.ts); it's a
+     container, not a control, so it shows no ring */
+  dialog.modal:focus {
+    @apply outline-none;
   }
 
   dialog.modal::backdrop {
@@ -170,9 +256,53 @@
     @apply flex justify-end gap-2 p-3 border-t;
   }
 
+  /*
+   * Bottom sheets on phones: below the sm breakpoint a dialog docks to the
+   * bottom edge, full width with rounded top corners, within thumb reach of
+   * its actions. It slides up on open and back down on close, and pads
+   * itself above the home indicator.
+   */
+  @media (width < 40rem) {
+    dialog.modal,
+    dialog.modal[open] {
+      /* The UA centres modal dialogs and caps their size; a sheet hugs the
+         bottom edge instead */
+      margin: auto 0 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      max-height: 85dvh;
+    }
+
+    dialog.modal {
+      translate: 0 100%;
+      transition:
+        translate 0.25s ease-out,
+        overlay 0.25s allow-discrete,
+        display 0.25s allow-discrete;
+    }
+    dialog.modal[open] {
+      translate: 0 0;
+      /* Opening animates by keyframes: the build drops @starting-style */
+      animation: sheet-up 0.25s ease-out;
+    }
+
+    dialog.modal > :first-child:last-child {
+      @apply max-w-none rounded-none rounded-t-2xl border-b-0;
+      max-height: 85dvh;
+    }
+
+    /* The footer is every dialog's last part, so it carries the bar's colour
+       down past the home indicator */
+    dialog.modal footer {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+  }
+
   /* Toast notifications */
   #toast-container {
-    @apply fixed top-4 right-4 z-50 flex flex-col gap-2 bg-[initial] left-auto;
+    @apply fixed right-4 z-50 flex flex-col gap-2 bg-[initial] left-auto;
+    top: calc(1rem + env(safe-area-inset-top));
   }
 
   .toast {

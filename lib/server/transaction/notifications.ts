@@ -1,4 +1,5 @@
 import type { PushNotification } from "@lib/common/push.ts";
+import { formatMpText } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import { notifyUsers } from "../push/notify.ts";
 
@@ -52,10 +53,10 @@ export type AddressedNotification = {
 /** A notification's text and its user, before deduplication */
 type Draft = { userId: number; title: string; body: string };
 
-const MPS = new Intl.NumberFormat("en-US");
-const SIGNED_MPS = new Intl.NumberFormat("en-US", { signDisplay: "always" });
-const mps = (amount: number) => `${MPS.format(amount)} MPs`;
-const signedMps = (amount: number) => `${SIGNED_MPS.format(amount)} MPs`;
+/** Pushes carry text only, so amounts read "MP 50", not the on-screen sign */
+const mps = (amount: number) => formatMpText(amount, { locale: "en-US" });
+const signedMps = (amount: number) =>
+  formatMpText(amount, { signed: true, locale: "en-US" });
 
 /**
  * Each party's change in MPs when `transaction` applies: the recipient's,
@@ -84,7 +85,7 @@ const toDrafts = (
   const subjectId = transaction.recipient_user_id;
   const subject = subjectId === creatorId ? "yourself" : nameOf(subjectId);
   const isMint = transaction.transaction_type === "mint";
-  /** The creator's view of their mint, e.g. "to Alina: +50 MPs for Exercise" */
+  /** The creator's view of their mint, e.g. "to Alina: +MP 50 for Exercise" */
   const yourMint = `your mint to ${subject}: ${
     signedMps(transaction.delta)
   } for ${reason}`;
