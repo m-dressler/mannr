@@ -1,4 +1,9 @@
 import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
+import {
+  createSession,
+  isSessionDueForRenewal,
+  withSessionCookie,
+} from "@lib/server/session.ts";
 import { recordStreakVisit } from "@lib/server/streak.ts";
 import { verifyToken } from "@lib/server/token.ts";
 
@@ -72,12 +77,14 @@ export const onRequest: PagesFunction<Env> = async ({
     });
   }
 
+  const now = Date.now();
+
   // A failed streak write must never lock anyone out of the bank
   const streakReward = await recordStreakVisit(
     env.DB,
     verifyResult.payload.userId,
     { days: live.streak_days, at: live.streak_at },
-    Date.now(),
+    now,
   ).catch((error) => {
     console.error("Couldn't record login streak", error);
     return 0;
@@ -95,7 +102,18 @@ export const onRequest: PagesFunction<Env> = async ({
   // Pass the fresh roles (and JWT defaults) downstream
   data.token = { ...verifyResult.payload, roles: live.roles };
 
-  const response = await next();
+  // Slide the session forward so it only expires after a long absence. Tokens
+  // always carry `iat`; one without counts as ancient and is renewed at once.
+  const response = isSessionDueForRenewal(verifyResult.payload.iat ?? 0, now)
+    ? withSessionCookie(
+      await next(),
+      await createSession(env.APP_SECRET, {
+        email: verifyResult.payload.email,
+        userId: verifyResult.payload.userId,
+        roles: live.roles,
+      }, url.hostname),
+    )
+    : await next();
   if (!response.headers.get("Content-Type")?.includes("application/json")) {
     return response;
   }
