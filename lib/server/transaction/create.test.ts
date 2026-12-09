@@ -2,6 +2,7 @@
 /// <reference path="../../../src/types.d.ts" />
 import { assertEquals } from "@std/assert";
 import type { DatabaseSync } from "node:sqlite";
+import { wroteOneRow } from "../d1.ts";
 import { runBatch, setupDb } from "../testing/d1.ts";
 import {
   type NewTransaction,
@@ -60,7 +61,7 @@ const create = (
   const { writes, insertIndex } = toCreateStatements(transaction, {
     autoVouch,
   });
-  return runBatch(db, writes)[insertIndex].meta.changes === 1;
+  return wroteOneRow(runBatch(db, writes)[insertIndex]);
 };
 
 const balance = (db: DatabaseSync, id: number) =>

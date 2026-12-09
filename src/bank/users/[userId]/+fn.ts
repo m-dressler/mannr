@@ -6,6 +6,7 @@ import {
   createSuccessResponse,
   forwardErrors,
 } from "@lib/server/error.ts";
+import { wroteOneRow } from "@lib/server/d1.ts";
 import { getLocale } from "@lib/server/locale.ts";
 import type { Statement } from "@lib/server/streak.ts";
 import { template } from "@lib/server/template.ts";
@@ -327,7 +328,7 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
   }
 
   // A concurrent retry may have created it instead; only the creator tells
-  if (results[insertIndex].meta.changes === 1) {
+  if (wroteOneRow(results[insertIndex])) {
     ctx.waitUntil(notifyTransactionEvent(
       ctx.env,
       {

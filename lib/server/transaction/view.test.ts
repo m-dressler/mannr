@@ -91,15 +91,16 @@ Deno.test("toTransactionView: the direction is the profile owner's side", () => 
 
 Deno.test("toTransactionView: the Bank is named, a vanished user is unknown", () => {
   const db = setupDb();
+  // Users are never deleted, so a vanished one is an id without a row
+  db.exec("PRAGMA foreign_keys = OFF;");
   const id = insert(db, {
-    recipient: 6,
+    recipient: 99,
     sender: null,
     creator: 0,
     type: "mint",
   });
-  db.exec("PRAGMA foreign_keys = OFF; DELETE FROM users WHERE id = 6;");
 
-  const view = toTransactionView(viewRow(db, id)!, 6);
+  const view = toTransactionView(viewRow(db, id)!, 99);
 
   assertEquals(
     [view.creator_name, view.sender_name, view.recipient_name],

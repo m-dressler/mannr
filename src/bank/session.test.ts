@@ -1,14 +1,11 @@
 /// <reference lib="deno.ns" />
 /// <reference path="../types.d.ts" />
-import pushSubscriptionsSql from "@lib/d1/push_subscriptions.sql" with {
-  type: "text",
-};
-import usersSql from "@lib/d1/users.sql" with { type: "text" };
 import { parseCookie } from "@lib/server/cookie.ts";
 import {
   clearSession,
   SESSION_RENEW_AFTER_SECONDS,
 } from "@lib/server/session.ts";
+import { SCHEMA_SQL } from "@lib/server/testing/d1.ts";
 import {
   createToken,
   SESSION_TOKEN_AGE_DAYS,
@@ -86,8 +83,7 @@ const fakeKV = () => {
  */
 const setup = () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(usersSql);
-  db.exec(pushSubscriptionsSql);
+  db.exec(SCHEMA_SQL);
   db.prepare(
     `INSERT INTO users (id, created_at, email, first_name, last_name, roles,
                         referrer, streak_days, streak_at, session_version)

@@ -31,6 +31,14 @@ CREATE TABLE IF NOT EXISTS transactions (
   -- with it returns the transaction instead of creating another
   client_key TEXT,
 
+  -- Number of rows in transaction_vouches for it, kept by a trigger in
+  -- versioning.sql
+  vouch_count INTEGER NOT NULL DEFAULT 0,
+
+  -- Global version (`bank_meta.version`) at which the row last changed,
+  -- stamped by the triggers in versioning.sql: clients sync rows past theirs
+  version INTEGER NOT NULL DEFAULT 0,
+
   FOREIGN KEY (recipient_user_id) REFERENCES users(id),
   FOREIGN KEY (sender_user_id) REFERENCES users(id),
   FOREIGN KEY (created_by_user_id) REFERENCES users(id),
@@ -42,6 +50,7 @@ CREATE INDEX IF NOT EXISTS idx_transactions_recipient ON transactions(recipient_
 CREATE INDEX IF NOT EXISTS idx_transactions_sender ON transactions(sender_user_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_status ON transactions(status);
 CREATE INDEX IF NOT EXISTS idx_transactions_created_at ON transactions(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_transactions_version ON transactions(version);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_client_key ON transactions(created_by_user_id, client_key) WHERE client_key IS NOT NULL;
 
 -- Seed initial transactions

@@ -9,3 +9,9 @@ cat lib/d1/*.sql | sqlite3 .bindings.local/d1/a59a375a-31e2-4aba-8821-93dff13eb1
 `migrations/` holds non-destructive scripts to apply to an already-seeded
 database (the top-level `.sql` files DROP TABLE on every run so they
 should not be run against prod). Apply them in date order.
+
+`versioning.sql` must run after the table files (it sorts after `users.sql`):
+it creates `bank_meta`, whose `version` every insert or update of a synced
+row (users, transactions, transaction_vouches) bumps, and the triggers that
+stamp each such row with it, so clients can sync only what changed. Synced
+rows can't be deleted, nor vouches updated. Its tests are in `versioning.test.ts`.

@@ -7,7 +7,8 @@ import type { Statement } from "../streak.ts";
  * The status flip is a compare-and-swap on `status = 'pending'`, and every
  * balance update only applies if the statement before it changed a row. So
  * of concurrent activations, or an activation racing a revocation, at most
- * one applies the MPs. The first result's `meta.changes` is 1 only for it.
+ * one applies the MPs. The first statement returns a row (see `wroteOneRow`)
+ * only for it.
  */
 export const toActivationStatements = (transaction: {
   id: number;
@@ -17,7 +18,8 @@ export const toActivationStatements = (transaction: {
   sender_user_id: number | null;
 }): Statement[] => {
   const activate: Statement = {
-    sql: "UPDATE transactions SET status = 'active' WHERE id = ? AND status = 'pending'",
+    sql: `UPDATE transactions SET status = 'active'
+           WHERE id = ? AND status = 'pending' RETURNING id`,
     params: [transaction.id],
   };
   // `changes()` is the row count of the previous statement in the batch

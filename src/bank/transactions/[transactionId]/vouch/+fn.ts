@@ -1,5 +1,6 @@
 import { hasRole } from "@lib/common/roles.ts";
 import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
+import { wroteOneRow } from "@lib/server/d1.ts";
 import { toActivationStatements } from "@lib/server/transaction/activate.ts";
 import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import {
@@ -110,7 +111,7 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
     }
 
     /** Only the request that won the pending → active swap applied the MPs */
-    const activated = approved && results[0].meta.changes === 1;
+    const activated = approved && wroteOneRow(results[0]);
     // Each read's rows are of the shape its statement selects
     const [state] = results[writes.length].results as TransactionState[];
     const balances = results[writes.length + 1].results as Balance[];

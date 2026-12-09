@@ -1,4 +1,5 @@
 import { hasRole } from "@lib/common/roles.ts";
+import { wroteOneRow } from "@lib/server/d1.ts";
 import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import { toRevocationStatements } from "@lib/server/transaction/revoke.ts";
 import {
@@ -85,7 +86,7 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
     }
 
     // Revoked or activated by someone else since we read it
-    if (results[0].meta.changes !== 1) {
+    if (!wroteOneRow(results[0])) {
       return Response.json({
         message: "Transaction changed in the meantime, reload and try again",
       }, { status: 409 });

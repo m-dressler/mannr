@@ -1,4 +1,5 @@
 import { BANK_USER_ID } from "@lib/common/displayName.ts";
+import { wroteOneRow } from "./d1.ts";
 import {
   advanceStreak,
   getStreakReward,
@@ -15,7 +16,8 @@ export type Statement = { sql: string; params: Array<string | number | null> };
  * The streak update is a compare-and-swap on `streak_at`, and the payout
  * statements only apply if it changed the row. So of the burst of parallel
  * requests a page load fires, exactly one pays out, and a failed payout rolls
- * the streak back for the next request to retry.
+ * the streak back for the next request to retry. The last payout statement
+ * returns a row (see `wroteOneRow`) only if this batch paid out.
  *
  * Streak mints are Bank mints and skip the vouch policy on purpose.
  */
@@ -43,7 +45,8 @@ export const toStreakStatements = (
       params: [userId, mps, `${next.days}-Day Login Streak`, BANK_USER_ID],
     },
     {
-      sql: "UPDATE users SET mps = mps + ? WHERE id = ? AND changes() = 1",
+      sql: `UPDATE users SET mps = mps + ? WHERE id = ? AND changes() = 1
+            RETURNING id`,
       params: [mps, userId],
     },
   ];
@@ -71,5 +74,5 @@ export const recordStreakVisit = async (
   }
 
   const results = await DB.batch([advance, ...payout]);
-  return results[results.length - 1].meta.changes === 1 ? mps : 0;
+  return wroteOneRow(results[results.length - 1]) ? mps : 0;
 };

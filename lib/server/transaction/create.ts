@@ -34,8 +34,8 @@ const KEY_IS_NEW = `NOT EXISTS (SELECT 1 FROM transactions
 
 /**
  * The writes that create `transaction`, meant to run as one D1 batch, i.e.
- * one transaction, and the index of the `INSERT` among them: its
- * `meta.changes` is 1 only if this batch created the transaction.
+ * one transaction, and the index of the `INSERT` among them: it returns a
+ * row (see `wroteOneRow`) only if this batch created the transaction.
  *
  * A transfer first reserves its MPs, but only if the sender's available
  * balance (`mps - reserved_mps`) covers them; a mint is inserted outright.
@@ -83,12 +83,14 @@ export const toCreateStatements = (
   const insert: Statement = sender === null
     ? {
       sql: `INSERT INTO transactions (${columns})
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${KEY_IS_NEW}`,
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${KEY_IS_NEW}
+            RETURNING id`,
       params: [...values, creator, key],
     }
     : {
       sql: `INSERT INTO transactions (${columns})
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`,
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1
+            RETURNING id`,
       params: values,
     };
   const vouch: Statement[] = autoVouch

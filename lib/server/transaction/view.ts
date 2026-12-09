@@ -14,9 +14,7 @@ export const TRANSACTION_VIEW_SQL = `
   SELECT t.id, t.recipient_user_id, t.delta, t.reason, t.transaction_type,
          t.sender_user_id, t.created_by_user_id, t.created_at, t.status,
          t.required_vouches, t.revoked_by_user_id, t.revoked_at,
-         t.revoke_reason,
-         (SELECT COUNT(*) FROM transaction_vouches tv
-           WHERE tv.transaction_id = t.id) AS vouch_count,
+         t.revoke_reason, t.vouch_count,
          creator.first_name AS creator_first_name,
          sender.first_name AS sender_first_name,
          recipient.first_name AS recipient_first_name
@@ -120,9 +118,7 @@ export const toBalancesStatement = (userIds: number[]): Statement => ({
 
 /** Reads the {@link TransactionState} of transaction `id` */
 export const toTransactionStateStatement = (id: number): Statement => ({
-  sql: `SELECT id, status, required_vouches,
-               (SELECT COUNT(*) FROM transaction_vouches
-                 WHERE transaction_id = transactions.id) AS vouch_count
+  sql: `SELECT id, status, required_vouches, vouch_count
           FROM transactions WHERE id = ?`,
   params: [id],
 });

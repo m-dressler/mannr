@@ -8,8 +8,8 @@ import type { Statement } from "../streak.ts";
  * The revocation is a compare-and-swap on that read `status`, and every
  * balance update only applies if the statement before it changed a row. So if
  * the transaction was revoked or activated in the meantime, nothing changes —
- * the first result's `meta.changes` is 0 and the caller should report a
- * conflict rather than reverse a state it didn't see.
+ * the first statement returns no row (see `wroteOneRow`) and the caller should
+ * report a conflict rather than reverse a state it didn't see.
  */
 export const toRevocationStatements = (
   transaction: {
@@ -27,7 +27,7 @@ export const toRevocationStatements = (
   const revoke: Statement = {
     sql: `UPDATE transactions
            SET status = 'revoked', revoked_by_user_id = ?, revoked_at = ?, revoke_reason = ?
-           WHERE id = ? AND status = ?`,
+           WHERE id = ? AND status = ? RETURNING id`,
     params: [
       revokerUserId,
       revokedAt,

@@ -1,11 +1,8 @@
 /// <reference lib="deno.ns" />
 /// <reference path="../../../src/types.d.ts" />
-import pushSubscriptionsSql from "@lib/d1/push_subscriptions.sql" with {
-  type: "text",
-};
-import usersSql from "@lib/d1/users.sql" with { type: "text" };
 import { assertEquals } from "@std/assert";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { SCHEMA_SQL } from "../testing/d1.ts";
 import { notifySubscriptions, notifyUsers } from "./notify.ts";
 
 const NOW = Date.UTC(2026, 11, 9, 12);
@@ -52,8 +49,7 @@ const fakeD1 = (db: DatabaseSync) =>
 /** A database whose users have the devices given as `[userId, name]` */
 const setup = (devices: Array<[number, string]>) => {
   const db = new DatabaseSync(":memory:");
-  db.exec(usersSql);
-  db.exec(pushSubscriptionsSql);
+  db.exec(SCHEMA_SQL);
   for (const [userId, name] of devices) {
     db.prepare(
       `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at)
