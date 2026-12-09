@@ -38,7 +38,7 @@
   }
 
   main {
-    @apply flex flex-col justify-center items-center grow px-8;
+    @apply flex flex-col justify-center items-center grow px-4 sm:px-8;
   }
   main h1 {
     @apply text-3xl font-bold mb-4;
