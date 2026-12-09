@@ -1,5 +1,8 @@
 /// <reference lib="deno.ns" />
 /// <reference path="../types.d.ts" />
+import pushSubscriptionsSql from "@lib/d1/push_subscriptions.sql" with {
+  type: "text",
+};
 import usersSql from "@lib/d1/users.sql" with { type: "text" };
 import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
 import { SESSION_RENEW_AFTER_SECONDS } from "@lib/server/session.ts";
@@ -76,6 +79,7 @@ const fakeKV = () => {
 const setup = () => {
   const db = new DatabaseSync(":memory:");
   db.exec(usersSql);
+  db.exec(pushSubscriptionsSql);
   db.prepare(
     `INSERT INTO users (id, created_at, email, first_name, last_name, roles,
                         referrer, streak_days, streak_at, session_version)
@@ -93,6 +97,7 @@ const setup = () => {
     KV: fakeKV() as unknown as KVNamespace,
     APP_SECRET: SECRET,
     RESEND_API_KEY: "",
+    VAPID_PRIVATE_KEY: "",
     ASSETS: { fetch },
   };
   return { db, env };
@@ -275,4 +280,56 @@ Deno.test("logout: a bodiless POST logs out only this device", async () => {
   assertEquals(liveVersion(db), LIVE_VERSION);
   assertEquals(response.status, 303);
   assertEquals(response.headers.getSetCookie(), [CLEARED]);
+});
+
+/** Subscribes `endpoint` to pushes for `userId`, straight in the database */
+const subscribe = (db: DatabaseSync, userId: number, endpoint: string) =>
+  db.prepare(
+    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at)
+     VALUES (?, ?, 'p256dh', 'auth', ?)`,
+  ).run(userId, endpoint, NOW);
+
+/** The endpoints push subscriptions are stored for, in insertion order */
+const subscribedEndpoints = (db: DatabaseSync) =>
+  db.prepare("SELECT endpoint FROM push_subscriptions ORDER BY id").all()
+    .map((row) => row.endpoint);
+
+const PHONE = "https://web.push.apple.com/phone";
+const LAPTOP = "https://fcm.googleapis.com/fcm/send/laptop";
+/** A seeded user other than {@link SUBJECT} */
+const OTHER_USER_ID = 2;
+
+Deno.test("logout: everywhere=true stops pushes to all the subject's devices", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const OTHERS = "https://web.push.apple.com/someone-else";
+  subscribe(db, SUBJECT.userId, PHONE);
+  subscribe(db, SUBJECT.userId, LAPTOP);
+  subscribe(db, OTHER_USER_ID, OTHERS);
+
+  await logOut(env, "everywhere=true");
+
+  assertEquals(subscribedEndpoints(db), [OTHERS]);
+});
+
+Deno.test("logout: this device stops pushes to the device it names, only", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  subscribe(db, SUBJECT.userId, PHONE);
+  subscribe(db, SUBJECT.userId, LAPTOP);
+
+  await logOut(env, `push_endpoint=${encodeURIComponent(LAPTOP)}`);
+
+  assertEquals(subscribedEndpoints(db), [PHONE]);
+  assertEquals(liveVersion(db), LIVE_VERSION);
+});
+
+Deno.test("logout: naming another user's device doesn't stop their pushes", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  subscribe(db, OTHER_USER_ID, PHONE);
+
+  await logOut(env, `push_endpoint=${encodeURIComponent(PHONE)}`);
+
+  assertEquals(subscribedEndpoints(db), [PHONE]);
 });

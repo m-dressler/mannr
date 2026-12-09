@@ -1,12 +1,18 @@
 import { createSessionCookie } from "@lib/server/cookie.ts";
+import {
+  toUnsubscribeAllStatement,
+  toUnsubscribeStatement,
+} from "@lib/server/push/subscriptions.ts";
+import type { Statement } from "@lib/server/streak.ts";
 import { BankData } from "../+types.ts";
 
 /**
- * Logs the user out of this device by clearing its session cookie. With
- * `everywhere=true` in the form, it logs them out on every device: bumping
- * `session_version` voids every session and login link minted before. `POST`
- * only, as the `SameSite=Lax` session cookie still rides along on cross-site
- * `GET`s.
+ * Logs the user out of this device by clearing its session cookie, and stops
+ * pushes to the device whose subscription endpoint the form names as
+ * `push_endpoint`. With `everywhere=true`, it logs them out on every device:
+ * bumping `session_version` voids every session and login link minted
+ * before, and every device of theirs stops getting pushes. `POST` only, as
+ * the `SameSite=Lax` session cookie still rides along on cross-site `GET`s.
  */
 export const onRequestPost: PagesFunction<Env, string, BankData> = async (
   { request, env, data },
@@ -14,10 +20,23 @@ export const onRequestPost: PagesFunction<Env, string, BankData> = async (
   // A bodiless POST still logs out this device rather than failing
   const form = await request.formData().catch(() => new FormData());
   const everywhere = form.get("everywhere") === "true";
-  if (everywhere) {
-    await env.DB.prepare(
-      "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
-    ).bind(data.token.userId).run();
+  const pushEndpoint = form.get("push_endpoint");
+  const { userId } = data.token;
+
+  const writes: Statement[] = everywhere
+    ? [
+      toUnsubscribeAllStatement(userId),
+      {
+        sql:
+          "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
+        params: [userId],
+      },
+    ]
+    : typeof pushEndpoint === "string" && pushEndpoint
+    ? [toUnsubscribeStatement(userId, pushEndpoint)]
+    : [];
+  for (const { sql, params } of writes) {
+    await env.DB.prepare(sql).bind(...params).run();
   }
 
   return new Response(null, {

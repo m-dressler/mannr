@@ -110,7 +110,33 @@
 <a id="invite-link" href="/bank/invite" class="mt-6 inline-block" hidden
 >{invite_someone} →</a>
 
+<section class="mt-10 max-w-md w-full">
+  <h3 class="font-bold text-lg mb-2">{notifications.title}</h3>
+  <p class="text-sm text-gray-400 mb-2" data-push-state="off">
+    {notifications.off}
+  </p>
+  <p class="text-sm text-gray-400 mb-2" data-push-state="on" hidden>
+    {notifications.on}
+  </p>
+  <p class="text-sm text-gray-400" data-push-state="unsupported" hidden>
+    {notifications.unsupported}
+  </p>
+  <p class="text-sm text-gray-400" data-push-state="denied" hidden>
+    {notifications.denied}
+  </p>
+  <p class="text-sm text-red-400 mb-2" data-push-state="failed" hidden>
+    {notifications.failed}
+  </p>
+  <button type="button" id="push-enable" data-push-state="off failed">
+    {notifications.enable}
+  </button>
+  <button type="button" id="push-disable" data-push-state="on" hidden>
+    {notifications.disable}
+  </button>
+</section>
+
 <form method="post" action="/bank/logout" class="mt-10 max-w-md w-full">
+  <input type="hidden" name="push_endpoint" />
   <p class="text-sm text-gray-400 mb-2">{log_out_everywhere_help}</p>
   <div class="flex gap-2">
     <button type="submit">{log_out}</button>

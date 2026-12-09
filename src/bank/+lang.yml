@@ -28,6 +28,19 @@ en:
   invited_by: Invited by
   you_invited: You invited
   invite_someone: Invite someone
+  notifications:
+    title: Notifications
+    "off": Get pinged on this device when MPs come your way, or leave it.
+    "on": This device gets pinged when MPs come your way, or leave it.
+    enable: Turn on
+    disable: Turn off
+    unsupported: >-
+      This browser can't do notifications. On an iPhone, add Mannr to your
+      Home Screen and open it from there.
+    denied: >-
+      You blocked notifications for Mannr. Unblock them in your browser or
+      system settings, then come back like a man.
+    failed: Something broke. Try again.
   log_out: Log out
   log_out_everywhere: Log out everywhere
   log_out_everywhere_help: >-

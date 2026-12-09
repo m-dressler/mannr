@@ -1,4 +1,11 @@
 import { getUserInfo } from "@lib/client/getUserInfo.ts";
+import {
+  disablePush,
+  enablePush,
+  getPushDevice,
+  type PushDevice,
+  type PushState,
+} from "@lib/client/push.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import { hasRole, ROLES } from "@lib/common/roles.ts";
 import onDomReady from "@md/on-dom-ready";
@@ -20,6 +27,59 @@ const formatJoined = (epochMillisOrSeconds: number) => {
     day: "numeric",
   });
 };
+
+/**
+ * Shows the notification texts and buttons for `state`: those whose
+ * space-separated `data-push-state` names it.
+ */
+const showPushState = (state: PushState | "failed") => {
+  document.querySelectorAll<HTMLElement>("[data-push-state]").forEach((el) => {
+    el.hidden = !el.dataset.pushState?.split(" ").includes(state);
+  });
+};
+
+/**
+ * Shows `device`'s state and hands its endpoint to the logout form, which
+ * stops pushes to this device on the way out.
+ */
+const showPushDevice = ({ state, endpoint }: PushDevice) => {
+  showPushState(state);
+  const input = document.querySelector<HTMLInputElement>(
+    'input[name="push_endpoint"]',
+  );
+  if (input) input.value = endpoint ?? "";
+};
+
+/** Runs a push toggle with its button disabled, showing how it went */
+const togglePush = (
+  button: HTMLButtonElement,
+  toggle: () => Promise<PushDevice>,
+) => {
+  button.disabled = true;
+  toggle()
+    .then(showPushDevice)
+    .catch((error) => {
+      console.error("Couldn't toggle push notifications", error);
+      showPushState("failed");
+    })
+    .finally(() => button.disabled = false);
+};
+
+onDomReady(() => {
+  getPushDevice().then(showPushDevice).catch((error) => {
+    console.error("Couldn't read push state", error);
+    showPushState("failed");
+  });
+
+  const enable = document.getElementById("push-enable");
+  const disable = document.getElementById("push-disable");
+  if (enable instanceof HTMLButtonElement) {
+    enable.addEventListener("click", () => togglePush(enable, enablePush));
+  }
+  if (disable instanceof HTMLButtonElement) {
+    disable.addEventListener("click", () => togglePush(disable, disablePush));
+  }
+});
 
 onDomReady(async () => {
   const userInfo = await getUserInfo();
