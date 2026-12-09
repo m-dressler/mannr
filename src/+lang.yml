@@ -9,6 +9,11 @@ global:
   # +lang.yml, alongside `description` and optional `published`/`modified`.
   og_type: website
 
+  # The part of the site a page belongs to, set on <body data-section> so
+  # the one shared layout can adapt to it in CSS (src/bank/+lang.yml
+  # overrides it for the bank)
+  section: site
+
 en:
   bank: "Bank"
   heading: Mannr - A better way to life
@@ -35,7 +40,7 @@ en:
 
   footer:
     # See https://news.ycombinator.com/item?id=34880663 for why the year can be static at build time
-    copyright: Copyright © {year} mannr.org. All rights reserved.
+    copyright: © {year} mannr.org
 
   global:
     at: "at"

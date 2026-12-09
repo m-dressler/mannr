@@ -69,7 +69,12 @@
   }
 
   footer {
-    @apply p-4 bg-background-light;
+    @apply p-3 bg-background-light text-center text-sm text-main/60;
+  }
+
+  /* The bank is an app, not a page: no footer under it */
+  body[data-section="bank"] > footer {
+    @apply hidden;
   }
 
   a {

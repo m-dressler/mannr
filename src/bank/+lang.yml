@@ -1,6 +1,8 @@
 $defaultLanguage: en
 
 global:
+  # See `section` in src/+lang.yml
+  section: bank
 
 en:
   bank: Bank
