@@ -3,6 +3,8 @@ type Env = {
   KV: KVNamespace;
   APP_SECRET: string;
   RESEND_API_KEY: string;
+  /** The VAPID key pushes are signed with: a P-256 private key as JWK JSON */
+  VAPID_PRIVATE_KEY: string;
 };
 
 type User = {

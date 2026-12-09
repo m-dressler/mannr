@@ -1,4 +1,5 @@
 import { hasRole } from "@lib/common/roles.ts";
+import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import { toRevocationStatements } from "@lib/server/transaction/revoke.ts";
 import { BankData } from "../../../+types.ts";
 
@@ -75,6 +76,19 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
         message: "Transaction changed in the meantime, reload and try again",
       }, { status: 409 });
     }
+
+    ctx.waitUntil(notifyTransactionEvent(
+      ctx.env,
+      {
+        type: "revoked",
+        transaction,
+        wasActive: transaction.status === "active",
+        revokeReason: finalReason,
+      },
+      revokerUserId,
+      new URL(ctx.request.url).origin,
+      Date.now(),
+    ));
 
     return Response.json({
       success: true,
