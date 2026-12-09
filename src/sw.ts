@@ -25,7 +25,7 @@ type ServiceWorkerScope = {
   registration: ServiceWorkerRegistration;
   clients: {
     matchAll(
-      options: { type: "window"; includeUncontrolled: boolean },
+      options: { type: "window" },
     ): Promise<WindowClient[]>;
     openWindow(url: string): Promise<WindowClient | null>;
     claim(): Promise<void>;
@@ -94,12 +94,11 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = navigateTarget(event.notification);
 
-  // Reuse an open window of the app rather than stacking new ones
+  // Reuse an open window of the app rather than stacking new ones. Only
+  // windows this worker controls (`/bank`, claimed on activation) can be
+  // navigated; others, like the homepage, would end up beside a new one.
   event.waitUntil((async () => {
-    const [open] = await self.clients.matchAll({
-      type: "window",
-      includeUncontrolled: true,
-    });
+    const [open] = await self.clients.matchAll({ type: "window" });
     if (open) {
       const focused = await open.focus();
       if (await focused.navigate(url).catch(() => null)) return;
