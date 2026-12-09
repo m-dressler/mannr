@@ -12,6 +12,8 @@ import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
 import { UserInfo } from "../../me/+fn.ts";
+import { displayName } from "@lib/common/displayName.ts";
+import { formatWhen } from "@lib/common/formatWhen.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
 
@@ -156,7 +158,10 @@ onDomReady(async () => {
     if (ownerDirection !== direction) return;
 
     // Add new transaction with the metadata the history endpoint would add
-    const viewerName = `${userInfo.first_name} ${userInfo.last_name}`;
+    const viewerName = displayName({
+      id: userInfo.userId,
+      first_name: userInfo.first_name,
+    });
     const transactionWithMeta = {
       ...transaction,
       // Current user created it; same format as the history endpoint
@@ -197,17 +202,6 @@ onDomReady(async () => {
 
   const userInfoPromise = getUserInfo();
 
-  /** Format Unix timestamp to localized date string */
-  const formatDate = (timestamp: number): string => {
-    return new Date(timestamp * 1000).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
   const transactionTemplater = new HTMLTemplater(
     "#transaction-template",
   );
@@ -237,7 +231,12 @@ onDomReady(async () => {
 
     transactionTemplater.instantiate(
       toSlots({
-        date: { textContent: formatDate(transaction.created_at) },
+        date: {
+          textContent: formatWhen(
+            new Date(transaction.created_at * 1000),
+            new Date(),
+          ),
+        },
         "status-badge": { classList: [`badge-${transaction.status}`] },
         "status-text": transaction.status.toUpperCase() +
           (transaction.status === "pending"
