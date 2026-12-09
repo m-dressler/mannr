@@ -3,6 +3,7 @@ $defaultLanguage: en
 global:
   pageName: "Mannr"
   mps: "MPs"
+  mps_name: "Masculinity Points"
 
   # Default for the head tags in +layout.html. A page becomes an article — and
   # so gains schema.org Article data — by setting `og_type: article` in its own

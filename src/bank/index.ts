@@ -13,7 +13,7 @@ const toRowTemplate = (
   a: { href: (v) => v + id },
   img: { src: toGravatarUrl(gravatarId) },
   h4: { textContent: first_name },
-  p: { textContent: (v) => Intl.NumberFormat().format(mps) + v },
+  "[data-type=amount]": { textContent: Intl.NumberFormat().format(mps) },
   "[style*=view-transition-name]": {
     style: (v) => ({
       viewTransitionName: v.viewTransitionName + "-" + gravatarId,

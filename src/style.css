@@ -170,6 +170,43 @@
       hover:underline;
   }
 
+  /**
+   * The MP currency sign: "MP" with the P's stem laid over the M's right one
+   * and the M struck through from stem to stem, a bar about as heavy as the
+   * stems. It is a font's own letters, so it follows the size and colour
+   * around it; write it as
+   * <abbr class="mps" title="Masculinity Points">MP</abbr>.
+   *
+   * It's set in Helvetica rather than the page's Trebuchet MS, whose splayed
+   * M makes a poor sign, falling back to its look-alikes Roboto (Android) and
+   * Arial (Windows); Trebuchet only where none of them exists. The pull and
+   * the clip are em offsets measured against all four: at these, each one's
+   * stems overlap and the strike ends inside them.
+   */
+  .mps {
+    @apply relative inline-block no-underline;
+    font-family: Helvetica, Roboto, Arial, "Trebuchet MS", sans-serif;
+    margin-right: 0.06em;
+  }
+  .mps::first-letter {
+    /* Pulls the P left until its stem lies on the M's right one */
+    letter-spacing: -0.26em;
+  }
+  .mps::after {
+    /*
+     * A second M exactly over the first, for its strike-through: unlike the
+     * real M's, it can be clipped to start inside the left stem instead of
+     * jutting out like a minus. Its glyph stays visible (Chromium paints the
+     * strike in the fill colour), merging with the real M's.
+     */
+    content: "M" / "";
+    @apply absolute left-0 top-0 pointer-events-none;
+    text-decoration-line: line-through;
+    text-decoration-thickness: 0.09em;
+    text-decoration-skip-ink: none;
+    clip-path: inset(0 0.13em 0 0.095em);
+  }
+
   dialog.modal[open] {
     @apply mx-auto my-auto bg-transparent items-center justify-center p-4 z-10
       text-white;
