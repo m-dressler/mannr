@@ -190,6 +190,7 @@
   </dialog>
   <dialog class="modal" closedby="any" id="send-mps-modal">
     <form method="post" id="send-mps-form" enhance>
+      <input type="hidden" name="client_key" />
       <input
         type="hidden"
         name="mode"
@@ -263,6 +264,7 @@
   </dialog>
   <dialog class="modal" closedby="any" id="revoke-mps-modal">
     <form method="post" id="revoke-mps-form" enhance>
+      <input type="hidden" name="client_key" />
       <header>
         <h4>{revoke_mps, name: [NAME]}</h4>
       </header>

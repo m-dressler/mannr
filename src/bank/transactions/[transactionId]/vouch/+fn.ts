@@ -2,6 +2,14 @@ import { hasRole } from "@lib/common/roles.ts";
 import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
 import { toActivationStatements } from "@lib/server/transaction/activate.ts";
 import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
+import {
+  affectedUserIds,
+  type Balance,
+  toBalancesStatement,
+  toTransactionStateStatement,
+  type TransactionChange,
+  type TransactionState,
+} from "@lib/server/transaction/view.ts";
 import { vouchTransaction } from "@lib/server/transaction/vouch.ts";
 import { BankData } from "../../../+types.ts";
 
@@ -84,14 +92,16 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
     const vouchCount = vouchCountResult?.count ?? 0;
     const approved = selfPenalty || vouchCount >= transaction.required_vouches;
 
-    // If approved, activate transaction and apply MPs in one transaction
-    const results = approved
-      ? await ctx.env.DB.batch(
-        toActivationStatements(transaction).map(({ sql, params }) =>
-          ctx.env.DB.prepare(sql).bind(...params)
-        ),
-      )
-      : [];
+    // If approved, activate transaction and apply MPs in one transaction,
+    // then read back what the page shows of it
+    const writes = approved ? toActivationStatements(transaction) : [];
+    const results = await ctx.env.DB.batch(
+      [
+        ...writes,
+        toTransactionStateStatement(transaction.id),
+        toBalancesStatement(affectedUserIds(transaction)),
+      ].map(({ sql, params }) => ctx.env.DB.prepare(sql).bind(...params)),
+    );
 
     // Check for errors in batch
     const errors = results.filter((r) => r.error);
@@ -100,7 +110,10 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
     }
 
     /** Only the request that won the pending → active swap applied the MPs */
-    const activated = results[0]?.meta.changes === 1;
+    const activated = approved && results[0].meta.changes === 1;
+    // Each read's rows are of the shape its statement selects
+    const [state] = results[writes.length].results as TransactionState[];
+    const balances = results[writes.length + 1].results as Balance[];
 
     ctx.waitUntil(notifyTransactionEvent(
       ctx.env,
@@ -112,8 +125,7 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
 
     return Response.json({
       success: true,
-      vouchCount,
-      required: transaction.required_vouches,
       activated,
+      ...{ transaction: state, balances } satisfies TransactionChange,
     });
   };

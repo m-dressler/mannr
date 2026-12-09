@@ -1,14 +1,17 @@
-import { displayName } from "@lib/common/displayName.ts";
 import {
-  getTransactionDirection,
   parseTransactionDirection,
   type TransactionDirection,
 } from "@lib/common/transactionDirection.ts";
+import {
+  toTransactionView,
+  TRANSACTION_VIEW_SQL,
+  type TransactionViewRow,
+} from "@lib/server/transaction/view.ts";
 import { BankData } from "../../../+types.ts";
 
 /**
  * SQL condition selecting a user's transactions for each direction. Each binds
- * the user id exactly once. Must agree with {@link getTransactionDirection}.
+ * the user id exactly once. Must agree with `getTransactionDirection`.
  */
 const DIRECTION_CONDITIONS: Record<TransactionDirection, string> = {
   incoming: "t.recipient_user_id = ?",
@@ -21,10 +24,10 @@ const isValidUserId = (userId: string | string[]): userId is string =>
 const getUser = async (
   db: D1Database,
   userId: string,
-): Promise<User | Error> => {
-  const userRaw = await db.prepare("SELECT * FROM users WHERE id == ?")
+): Promise<Pick<User, "id"> | Error> => {
+  const userRaw = await db.prepare("SELECT id FROM users WHERE id == ?")
     .bind(Number(userId))
-    .first<User>();
+    .first<Pick<User, "id">>();
 
   if (userRaw) return userRaw;
   else return new Error(`User with ID ${userId} not found`);
@@ -50,46 +53,14 @@ export const onRequestGet: PagesFunction<Env, "userId", BankData> = async ({
     url.searchParams.get("direction"),
   );
 
-  const { results: transactions } = await env.DB.prepare(
-    `SELECT t.*, COUNT(tv.id) as vouch_count
-       FROM transactions t
-       LEFT JOIN transaction_vouches tv ON t.id = tv.transaction_id
+  const { results } = await env.DB.prepare(
+    `${TRANSACTION_VIEW_SQL}
        WHERE ${DIRECTION_CONDITIONS[direction]}
-       GROUP BY t.id
        ORDER BY t.created_at DESC
        LIMIT ? OFFSET ?`,
-  ).bind(userRaw.id, limit, offset).all<
-    Transaction & { vouch_count: number }
-  >();
+  ).bind(userRaw.id, limit, offset).all<TransactionViewRow>();
 
-  // Collect every user id we need to resolve a display name for
-  const userIds = new Set<number>();
-  for (const t of transactions) {
-    userIds.add(t.created_by_user_id);
-    if (t.sender_user_id !== null) userIds.add(t.sender_user_id);
-    userIds.add(t.recipient_user_id);
-  }
-
-  const userNames = new Map<number, string>();
-  if (userIds.size > 0) {
-    const placeholders = Array(userIds.size).fill("?").join(",");
-    const users = await env.DB.prepare(
-      `SELECT id, first_name FROM users WHERE id IN (${placeholders})`,
-    ).bind(...userIds).all<{ id: number; first_name: string }>();
-    for (const u of users.results) {
-      userNames.set(u.id, displayName(u));
-    }
-  }
-
-  const enrichedTransactions = transactions.map((t) => ({
-    ...t,
-    creator_name: userNames.get(t.created_by_user_id) || "Unknown",
-    sender_name: t.sender_user_id !== null
-      ? userNames.get(t.sender_user_id) ?? null
-      : null,
-    recipient_name: userNames.get(t.recipient_user_id) || "Unknown",
-    direction: getTransactionDirection(t, userRaw.id),
-  }));
-
-  return Response.json(enrichedTransactions);
+  return Response.json(
+    results.map((row) => toTransactionView(row, userRaw.id)),
+  );
 };

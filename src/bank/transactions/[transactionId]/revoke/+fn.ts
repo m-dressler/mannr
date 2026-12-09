@@ -1,6 +1,14 @@
 import { hasRole } from "@lib/common/roles.ts";
 import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
 import { toRevocationStatements } from "@lib/server/transaction/revoke.ts";
+import {
+  affectedUserIds,
+  type Balance,
+  toBalancesStatement,
+  toTransactionStateStatement,
+  type TransactionChange,
+  type TransactionState,
+} from "@lib/server/transaction/view.ts";
 import { BankData } from "../../../+types.ts";
 
 const isValidTransactionId = (id: string | string[]): id is string =>
@@ -53,15 +61,21 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
       }, { status: 500 });
     }
 
-    // Mark transaction as revoked and reverse it based on status, in one transaction
+    // Mark transaction as revoked and reverse it based on status, in one
+    // transaction, then read back what the page shows of it
+    const writes = toRevocationStatements(
+      // Re-pick `status` so TS sees it narrowed past "revoked"
+      { ...transaction, status: transaction.status },
+      revokerUserId,
+      Math.floor(Date.now() / 1000),
+      finalReason,
+    );
     const results = await ctx.env.DB.batch(
-      toRevocationStatements(
-        // Re-pick `status` so TS sees it narrowed past "revoked"
-        { ...transaction, status: transaction.status },
-        revokerUserId,
-        Math.floor(Date.now() / 1000),
-        finalReason,
-      ).map(({ sql, params }) => ctx.env.DB.prepare(sql).bind(...params)),
+      [
+        ...writes,
+        toTransactionStateStatement(transaction.id),
+        toBalancesStatement(affectedUserIds(transaction)),
+      ].map(({ sql, params }) => ctx.env.DB.prepare(sql).bind(...params)),
     );
 
     // Check for errors in batch
@@ -90,8 +104,12 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
       Date.now(),
     ));
 
+    // Each read's rows are of the shape its statement selects
+    const [state] = results[writes.length].results as TransactionState[];
+    const balances = results[writes.length + 1].results as Balance[];
     return Response.json({
       success: true,
       message: "Transaction revoked successfully",
+      ...{ transaction: state, balances } satisfies TransactionChange,
     });
   };

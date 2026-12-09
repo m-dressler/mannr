@@ -20,8 +20,13 @@ type User = {
   session_version: number;
 };
 
-/** The user information as available in the UI with private info redacted */
-type UiUser = Omit<User, "email"> & { gravatarId: string };
+/**
+ * A user as every member may see them: no email, roles, reserved balance or
+ * session details. `gravatarId` stands in for the email.
+ */
+type UiUser =
+  & Pick<User, "id" | "first_name" | "last_name" | "mps">
+  & { gravatarId: string; banned: boolean };
 
 type BankMetadata = {
   roles: {

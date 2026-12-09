@@ -1,0 +1,489 @@
+/// <reference lib="deno.ns" />
+/// <reference path="../types.d.ts" />
+import { fakeD1, setupDb } from "@lib/server/testing/d1.ts";
+import type {
+  Balance,
+  TransactionChange,
+  TransactionView,
+} from "@lib/server/transaction/view.ts";
+import { assertEquals } from "@std/assert";
+import { FakeTime } from "@std/testing/time";
+import type { DatabaseSync } from "node:sqlite";
+import type { BankData } from "./+types.ts";
+import { onRequestPost as revoke } from "./transactions/[transactionId]/revoke/+fn.ts";
+import { onRequestPost as vouch } from "./transactions/[transactionId]/vouch/+fn.ts";
+import {
+  type CreatedTransaction,
+  onRequestPost as createTransaction,
+} from "./users/[userId]/+fn.ts";
+import { onRequestGet as history } from "./users/[userId]/transactions/+fn.ts";
+import { onRequestGet as listUsers } from "./users/+fn.ts";
+
+/** The instant the clock is pinned to, in epoch ms */
+const NOW = Date.UTC(2026, 11, 9, 12);
+const ORIGIN = "https://mannr.org";
+
+/** Seeded users and their roles (see `lib/d1/users.sql`) */
+const ADMIN = { userId: 1, email: "m@dressler.co", roles: 127 };
+const SAMUEL = { userId: 2, email: "samuel@sebald.co", roles: 31 };
+const SELINA = { userId: 3, email: "selina.c.fischer@outlook.de", roles: 31 };
+/** Alina, made to only access the bank and vouch: neither transfer nor mint */
+const ALINA = { userId: 4, email: "alinasebald@icloud.com", roles: 0b101 };
+
+type Actor = typeof ADMIN;
+
+/**
+ * A fresh database and the `Env` over it. The fake D1 implements only the
+ * calls the handlers make, so the cast to the full binding is unchecked: a
+ * handler calling more fails these tests with a `TypeError`.
+ */
+const setup = () => {
+  const db = setupDb();
+  const env = {
+    DB: fakeD1(db) as unknown as D1Database,
+    KV: {} as KVNamespace,
+    APP_SECRET: "",
+    RESEND_API_KEY: "",
+    VAPID_PRIVATE_KEY: "",
+    ASSETS: { fetch },
+  };
+  return { db, env };
+};
+
+type TestEnv = ReturnType<typeof setup>["env"];
+
+/**
+ * Calls `handler` as `actor` with `params`, collecting what it hands to
+ * `waitUntil` (i.e. notifications) and waiting for that to settle.
+ */
+const call = async <Params extends string>(
+  handler: PagesFunction<Env, Params, BankData>,
+  { request, env, actor, params }: {
+    request: Request;
+    env: TestEnv;
+    actor: Actor;
+    params: Record<Params, string>;
+  },
+) => {
+  const background: Promise<unknown>[] = [];
+  const response = await handler({
+    request: request as Request<unknown, IncomingRequestCfProperties>,
+    env,
+    data: { token: { ...actor, sessionVersion: 0 } },
+    params,
+    next: () => Promise.resolve(new Response("next", { status: 404 })),
+    functionPath: "",
+    waitUntil: (promise: Promise<unknown>) => background.push(promise),
+    passThroughOnException: () => {},
+  });
+  await Promise.all(background);
+  return { response, notifications: background.length };
+};
+
+/** Posts the create form on `userId`'s page as `actor`, as the page does */
+const postCreate = (
+  env: TestEnv,
+  actor: Actor,
+  userId: number,
+  fields: Record<string, string>,
+) =>
+  call(createTransaction, {
+    request: new Request(`${ORIGIN}/bank/users/${userId}`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body: new URLSearchParams(fields),
+    }),
+    env,
+    actor,
+    params: { userId: String(userId) },
+  });
+
+const setBalance = (db: DatabaseSync, id: number, mps: number) =>
+  db.prepare("UPDATE users SET mps = ?, reserved_mps = 0 WHERE id = ?")
+    .run(mps, id);
+
+const balanceOf = (db: DatabaseSync, id: number): Balance =>
+  db.prepare("SELECT id AS userId, mps, reserved_mps FROM users WHERE id = ?")
+    .get(id) as Balance;
+
+/** The transactions created through the handlers, beyond the seeds */
+const createdCount = (db: DatabaseSync) =>
+  Number(
+    db.prepare(
+      "SELECT COUNT(*) AS n FROM transactions WHERE client_key IS NOT NULL",
+    ).get()?.n,
+  );
+
+/** The first page of `userId`'s history in `direction`, as the page loads it */
+const historyOf = async (
+  env: TestEnv,
+  userId: number,
+  direction: "incoming" | "outgoing",
+) => {
+  const { response } = await call(history, {
+    request: new Request(
+      `${ORIGIN}/bank/users/${userId}/transactions?direction=${direction}`,
+    ),
+    env,
+    actor: ADMIN,
+    params: { userId: String(userId) },
+  });
+  return await response.json() as TransactionView[];
+};
+
+Deno.test("create: of two transfers of 60 from 100, one goes through and one is refused", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+  setBalance(db, SELINA.userId, 10);
+  const send = (key: string) =>
+    postCreate(env, SAMUEL, SELINA.userId, {
+      mode: "transfer",
+      reason: "Lunch",
+      delta: "60",
+      client_key: key,
+    });
+
+  const [first, second] = await Promise.all([send("key-1"), send("key-2")]);
+
+  assertEquals(
+    [first.response.status, second.response.status],
+    [200, 400],
+  );
+  assertEquals(second.response.headers.get("X-Toast"), "insufficient_balance");
+  assertEquals(balanceOf(db, SAMUEL.userId).mps, 40);
+  assertEquals(balanceOf(db, SELINA.userId).mps, 70);
+  assertEquals(createdCount(db), 1);
+});
+
+Deno.test("create: answers with the transaction as the history lists it, and fresh balances", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+  setBalance(db, SELINA.userId, 10);
+
+  const { response } = await postCreate(env, SAMUEL, SELINA.userId, {
+    mode: "transfer",
+    reason: "Lunch",
+    delta: "60",
+    client_key: "key-1",
+  });
+  const created = await response.json() as CreatedTransaction;
+
+  assertEquals(response.headers.get("X-Toast"), "transaction_success");
+  assertEquals(created.transaction, (await historyOf(env, 3, "incoming"))[0]);
+  assertEquals(created.transaction.direction, "incoming");
+  assertEquals(created.balances, [
+    { userId: SAMUEL.userId, mps: 40, reserved_mps: 0 },
+    { userId: SELINA.userId, mps: 70, reserved_mps: 0 },
+  ]);
+});
+
+Deno.test("create: a negative transfer takes from the profile owner", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+  setBalance(db, SELINA.userId, 50);
+
+  const { response } = await postCreate(env, SAMUEL, SELINA.userId, {
+    mode: "transfer",
+    reason: "Debt",
+    delta: "30",
+    negative: "on",
+    client_key: "key-1",
+  });
+  const { transaction, balances } = await response.json() as CreatedTransaction;
+
+  assertEquals(
+    [
+      transaction.sender_user_id,
+      transaction.recipient_user_id,
+      transaction.delta,
+    ],
+    [SELINA.userId, SAMUEL.userId, 30],
+  );
+  // On Selina's page, she sent it
+  assertEquals(transaction.direction, "outgoing");
+  assertEquals(balances.map(({ mps }) => mps), [130, 20]);
+});
+
+Deno.test("create: a submit retried with its client_key returns the transaction once", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 200);
+  setBalance(db, SELINA.userId, 10);
+  const send = () =>
+    postCreate(env, SAMUEL, SELINA.userId, {
+      mode: "transfer",
+      reason: "Lunch",
+      delta: "60",
+      client_key: "key-1",
+    });
+
+  const first = await send();
+  const retry = await send();
+
+  assertEquals([first.response.status, retry.response.status], [200, 200]);
+  assertEquals(await retry.response.json(), await first.response.json());
+  assertEquals(createdCount(db), 1);
+  assertEquals(balanceOf(db, SAMUEL.userId).mps, 140);
+  // Only the request that created it tells anyone
+  assertEquals([first.notifications, retry.notifications], [1, 0]);
+});
+
+Deno.test("create: two users' identical keys neither clash nor leak", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+  setBalance(db, SELINA.userId, 100);
+  const fields = { mode: "transfer", reason: "Lunch", client_key: "same" };
+
+  const samuels = await postCreate(env, SAMUEL, SELINA.userId, {
+    ...fields,
+    delta: "10",
+  });
+  const selinas = await postCreate(env, SELINA, SAMUEL.userId, {
+    ...fields,
+    delta: "25",
+  });
+
+  assertEquals([samuels.response.status, selinas.response.status], [200, 200]);
+  const [mine, theirs] = await Promise.all(
+    [samuels, selinas].map(async ({ response }) =>
+      (await response.json() as CreatedTransaction).transaction
+    ),
+  );
+  assertEquals(
+    [
+      mine.created_by_user_id,
+      mine.delta,
+      theirs.created_by_user_id,
+      theirs.delta,
+    ],
+    [SAMUEL.userId, 10, SELINA.userId, 25],
+  );
+  assertEquals(createdCount(db), 2);
+});
+
+Deno.test("create: a submit without a client_key still creates", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+
+  const { response } = await postCreate(env, SAMUEL, SELINA.userId, {
+    mode: "transfer",
+    reason: "Lunch",
+    delta: "10",
+  });
+
+  assertEquals(response.status, 200);
+  assertEquals(balanceOf(db, SAMUEL.userId).mps, 90);
+});
+
+Deno.test("create: a third party's mint carries their vouch and stays pending", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const before = balanceOf(db, SELINA.userId);
+
+  const { response, notifications } = await postCreate(
+    env,
+    ADMIN,
+    SELINA.userId,
+    { mode: "create", reason: "Gym", delta: "40", client_key: "key-1" },
+  );
+  const { transaction, balances } = await response.json() as CreatedTransaction;
+
+  assertEquals(response.headers.get("X-Toast"), "transaction_created");
+  assertEquals(
+    [transaction.status, transaction.vouch_count, transaction.required_vouches],
+    ["pending", 1, 2],
+  );
+  assertEquals(transaction.creator_name, "Mauritz");
+  assertEquals(balances, [before]);
+  assertEquals(notifications, 1);
+});
+
+Deno.test("create: a self-penalty is approved outright", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SELINA.userId, 100);
+
+  const { response } = await postCreate(env, SELINA, SELINA.userId, {
+    mode: "create",
+    reason: "Complained",
+    delta: "20",
+    negative: "on",
+    client_key: "key-1",
+  });
+  const { transaction, balances } = await response.json() as CreatedTransaction;
+
+  assertEquals([transaction.status, transaction.vouch_count], ["active", 0]);
+  assertEquals(balances, [{ userId: SELINA.userId, mps: 80, reserved_mps: 0 }]);
+});
+
+Deno.test("create: the existing rules still refuse", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, SAMUEL.userId, 100);
+
+  const self = await postCreate(env, SAMUEL, SAMUEL.userId, {
+    mode: "transfer",
+    reason: "Me",
+    delta: "10",
+  });
+  const noTransferRole = await postCreate(env, ALINA, SELINA.userId, {
+    mode: "transfer",
+    reason: "Gift",
+    delta: "1",
+  });
+  const noMintRole = await postCreate(env, ALINA, SELINA.userId, {
+    mode: "create",
+    reason: "Gift",
+    delta: "1",
+  });
+
+  assertEquals(
+    [self, noTransferRole, noMintRole].map((
+      { response },
+    ) => [response.status, response.headers.get("X-Toast")]),
+    [
+      [400, "self_transfer"],
+      [403, "insufficient_permissions"],
+      [403, "insufficient_permissions"],
+    ],
+  );
+  assertEquals(createdCount(db), 0);
+});
+
+/** Creates a pending mint of 40 to Selina by the admin, one vouch short */
+const pendingMint = async (env: TestEnv) => {
+  const { response } = await postCreate(env, ADMIN, SELINA.userId, {
+    mode: "create",
+    reason: "Gym",
+    delta: "40",
+    client_key: "mint",
+  });
+  return (await response.json() as CreatedTransaction).transaction;
+};
+
+const postOn = (
+  handler: PagesFunction<Env, "transactionId", BankData>,
+  action: "vouch" | "revoke",
+  env: TestEnv,
+  actor: Actor,
+  transactionId: number,
+) =>
+  call(handler, {
+    request: new Request(
+      `${ORIGIN}/bank/transactions/${transactionId}/${action}`,
+      { method: "POST", body: new FormData() },
+    ),
+    env,
+    actor,
+    params: { transactionId: String(transactionId) },
+  });
+
+Deno.test("create: a retry of a pending transaction says it's pending", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  await pendingMint(env);
+
+  const { response } = await postCreate(env, ADMIN, SELINA.userId, {
+    mode: "create",
+    reason: "Gym",
+    delta: "40",
+    client_key: "mint",
+  });
+
+  assertEquals(response.status, 200);
+  assertEquals(response.headers.get("X-Toast"), "transaction_created");
+});
+
+Deno.test("create: a retry of a since-revoked transaction says so and creates nothing", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  await postOn(revoke, "revoke", env, ADMIN, id);
+
+  const { response, notifications } = await postCreate(
+    env,
+    ADMIN,
+    SELINA.userId,
+    { mode: "create", reason: "Gym", delta: "40", client_key: "mint" },
+  );
+
+  assertEquals(response.status, 409);
+  assertEquals(response.headers.get("X-Toast"), "transaction_revoked");
+  assertEquals(createdCount(db), 1);
+  assertEquals(notifications, 0);
+});
+
+Deno.test("vouch: answers with the transaction's fresh state and balances", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const before = balanceOf(db, SELINA.userId);
+  const { id } = await pendingMint(env);
+
+  const { response } = await postOn(vouch, "vouch", env, SAMUEL, id);
+  const body = await response.json() as TransactionChange & {
+    activated: boolean;
+  };
+
+  assertEquals(body.activated, true);
+  assertEquals(body.transaction, {
+    id,
+    status: "active",
+    vouch_count: 2,
+    required_vouches: 2,
+  });
+  assertEquals(body.balances, [{ ...before, mps: before.mps + 40 }]);
+});
+
+Deno.test("revoke: answers with the transaction's fresh state and balances", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const before = balanceOf(db, SELINA.userId);
+  const { id } = await pendingMint(env);
+  await postOn(vouch, "vouch", env, SAMUEL, id);
+
+  const { response } = await postOn(revoke, "revoke", env, ADMIN, id);
+  const body = await response.json() as TransactionChange;
+
+  assertEquals(response.status, 200);
+  assertEquals(body.transaction, {
+    id,
+    status: "revoked",
+    vouch_count: 2,
+    required_vouches: 2,
+  });
+  assertEquals(body.balances, [before]);
+});
+
+Deno.test("users list: shows members only the public fields", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  db.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
+    .run(NOW, ALINA.userId);
+
+  const { response } = await call(listUsers, {
+    request: new Request(`${ORIGIN}/bank/users?limit=100`, {
+      headers: { Accept: "application/json" },
+    }),
+    env,
+    actor: SAMUEL,
+    params: {},
+  });
+  const users = await response.json() as UiUser[];
+
+  assertEquals(
+    users.map((user) => Object.keys(user).sort()),
+    users.map(
+      () => ["banned", "first_name", "gravatarId", "id", "last_name", "mps"],
+    ),
+  );
+  assertEquals(
+    users.find(({ id }) => id === ALINA.userId)?.banned,
+    true,
+  );
+  assertEquals(users.find(({ id }) => id === SAMUEL.userId)?.banned, false);
+});

@@ -2,21 +2,24 @@ import { getUserInfo } from "@lib/client/getUserInfo.ts";
 import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import { hasRole } from "@lib/common/roles.ts";
+import { PROFILE_CACHE_KEY } from "@lib/common/profileCache.ts";
 import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
-import {
-  getTransactionDirection,
-  parseTransactionDirection,
-  type TransactionDirection,
-} from "@lib/common/transactionDirection.ts";
+import { parseTransactionDirection } from "@lib/common/transactionDirection.ts";
+import type {
+  Balance,
+  TransactionChange,
+  TransactionState,
+  TransactionView,
+} from "@lib/server/transaction/view.ts";
 import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
 import { UserInfo } from "../../me/+fn.ts";
-import { displayName } from "@lib/common/displayName.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import BANK_METADATA_RAW from "../../meta.json" with { type: "json" };
+import type { CreatedTransaction } from "./+fn.ts";
 
 /** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
 onDomReady(async () => {
@@ -119,77 +122,91 @@ onDomReady(async () => {
   if (isOwnProfile) transferBtn.style.display = "none";
 
   // Set mode when buttons are clicked
-  createBtn.addEventListener("click", () => modeInput.value = "create");
-  transferBtn.addEventListener("click", () => modeInput.value = "transfer");
+  // Switching mode makes it a new transaction, like editing a field does
+  const setMode = (mode: "create" | "transfer") => {
+    if (modeInput.value === mode) return;
+    modeInput.value = mode;
+    if (modeInput.form) renewClientKey(modeInput.form);
+  };
+  createBtn.addEventListener("click", () => setMode("create"));
+  transferBtn.addEventListener("click", () => setMode("transfer"));
+
+  /**
+   * Gives `form` a fresh idempotency key, making its next submit a new
+   * transaction rather than a retry of the last one
+   */
+  const renewClientKey = (form: HTMLFormElement) => {
+    const input = form.querySelector<HTMLInputElement>(
+      "input[name=client_key]",
+    );
+    if (input) input.value = crypto.randomUUID();
+  };
+
+  /**
+   * Shows the profile owner's balance from `balances`, if among them. If the
+   * viewer's own balance moved, their cached profile is dropped, so the next
+   * page shows it fresh.
+   */
+  const showBalances = (balances: Balance[]) => {
+    if (balances.some(({ userId }) => userId === userInfo.userId)) {
+      localStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+    const owner = balances.find(({ userId }) => userId === profileUserId);
+    const mpsAmountEl = document.querySelector<HTMLElement>(
+      "#mps-balance [data-mps]",
+    );
+    if (!owner || !mpsAmountEl) return;
+    mpsAmountEl.dataset.mps = String(owner.mps);
+    mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
+  };
 
   // Handle form responses to update UI without reload
   const handleFormResponse = (e: Event) => {
     if (!(e instanceof CustomEvent)) return;
-    const { success, data: transaction } = e.detail as {
+    const { success, data } = e.detail as {
       success: boolean;
-      data: Transaction & { vouch_count: number };
+      data: CreatedTransaction | null;
     };
 
-    if (!success || !transaction) return;
+    if (!success || !data) return;
 
     const form = e.target as HTMLFormElement;
     form.reset();
+    renewClientKey(form);
     form.closest("dialog")?.close();
 
-    /** Side of the transaction the profile owner is on */
-    const ownerDirection = getTransactionDirection(transaction, profileUserId);
+    showBalances(data.balances);
 
-    // Update MPs balance — only if transaction is immediately active
-    // Read the raw balance; the displayed one is formatted in the request's
-    // locale and can't be parsed back reliably (e.g. "1.004" in German)
-    const mpsAmountEl = document.querySelector<HTMLElement>(
-      "#mps-balance [data-mps]",
-    );
-    if (transaction.status === "active" && mpsAmountEl) {
-      const currentBalance = Number(mpsAmountEl.dataset.mps);
-      // The server swaps parties on negative transfers, so `delta` is always
-      // what the recipient gains; an owner who sent it loses that much
-      const newBalance = ownerDirection === "outgoing"
-        ? currentBalance - transaction.delta
-        : currentBalance + transaction.delta;
-
-      mpsAmountEl.dataset.mps = String(newBalance);
-      mpsAmountEl.textContent = new Intl.NumberFormat().format(newBalance);
+    // A retry may answer with a transaction listed already
+    if (cards.has(data.transaction.id)) {
+      updateTransactionElement(data.transaction);
+      return;
     }
 
     // Only list it if it belongs to the tab being viewed
-    if (ownerDirection !== direction) return;
+    if (data.transaction.direction !== direction) return;
 
-    // Add new transaction with the metadata the history endpoint would add
-    const viewerName = displayName({
-      id: userInfo.userId,
-      first_name: userInfo.first_name,
-    });
-    const transactionWithMeta = {
-      ...transaction,
-      // Current user created it; same format as the history endpoint
-      creator_name: viewerName,
-      // The Sent tab names the recipient, which is the viewer whenever a new
-      // transaction lands there (the server swaps parties on negative transfers)
-      recipient_name: transaction.recipient_user_id === userInfo.userId
-        ? viewerName
-        : undefined,
-      direction,
+    const element = createTransactionElement(data.transaction, userInfo);
+    const container = document.getElementById("transactions-list");
+    if (container && element) {
+      container.insertBefore(element, container.firstChild);
+    }
+  };
+
+  document.querySelectorAll<HTMLFormElement>(
+    "#send-mps-form, #revoke-mps-form",
+  ).forEach((form) => {
+    form.addEventListener("form-response", handleFormResponse);
+    renewClientKey(form);
+    // Changing what is submitted makes it a new transaction; resubmitting it
+    // unchanged (e.g. after a lost response) retries the last one. Only
+    // named fields count: searching the list submits nothing
+    const onEdit = (e: Event) => {
+      if ((e.target as HTMLInputElement).name) renewClientKey(form);
     };
-    createTransactionElement(transactionWithMeta, userInfo, true);
-  };
-
-  document.querySelectorAll("#send-mps-form, #revoke-mps-form").forEach(
-    (form) => form.addEventListener("form-response", handleFormResponse),
-  );
-
-  type TransactionData = Transaction & {
-    vouch_count: number;
-    creator_name: string;
-    sender_name?: string | null;
-    recipient_name?: string;
-    direction?: TransactionDirection;
-  };
+    form.addEventListener("input", onEdit);
+    form.addEventListener("change", onEdit);
+  });
 
   // ########################################################
   // # Load transaction history loader with infinite scroll #
@@ -209,12 +226,20 @@ onDomReady(async () => {
     "#transaction-template",
   );
 
-  /** Create transaction list item from template */
+  /** The cards listed by transaction id, to update them in place */
+  const cards = new Map<
+    number,
+    { transaction: TransactionView; element: ChildNode }
+  >();
+
+  /**
+   * Renders `transaction` as a card at the end of the list and returns it,
+   * for the caller to move if it belongs elsewhere
+   */
   const createTransactionElement = (
-    transaction: TransactionData,
+    transaction: TransactionView,
     userInfo: UserInfo,
-    prepend = false,
-  ): void => {
+  ): ChildNode | undefined => {
     const currentUserId = userInfo.userId;
     const canVouch = isSelfPenalty(transaction, currentUserId) ||
       (hasRole(userInfo.roles, "vouch_mt") &&
@@ -246,10 +271,10 @@ onDomReady(async () => {
             ? ` (${transaction.vouch_count}/${transaction.required_vouches})`
             : ""),
         reason: reasonText(transaction.reason),
-        [transaction.direction ?? "incoming"]: { className: "" },
+        [transaction.direction]: { className: "" },
         creator: transaction.direction === "incoming"
           ? transaction.creator_name
-          : transaction.recipient_name ?? "Unknown",
+          : transaction.recipient_name,
         delta: {
           classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
         },
@@ -262,17 +287,23 @@ onDomReady(async () => {
       }),
     );
 
-    // Prepend to list if requested
-    if (prepend) {
-      const container = document.getElementById("transactions-list");
-      // `instances` also holds the whitespace text nodes around the <li>
-      const newElement = transactionTemplater.instances.findLast((node) =>
-        node instanceof HTMLElement
-      );
-      if (container && newElement) {
-        container.insertBefore(newElement, container.firstChild);
-      }
-    }
+    // `instances` also holds the whitespace text nodes around the <li>
+    const element = transactionTemplater.instances.findLast((node) =>
+      node instanceof HTMLElement
+    );
+    if (element) cards.set(transaction.id, { transaction, element });
+    return element;
+  };
+
+  /** Re-renders the card of a transaction whose `state` changed, in place */
+  const updateTransactionElement = (state: TransactionState) => {
+    const card = cards.get(state.id);
+    if (!card) return;
+    const element = createTransactionElement(
+      { ...card.transaction, ...state },
+      userInfo,
+    );
+    if (element) card.element.replaceWith(element);
   };
 
   /** Load transactions from API */
@@ -289,15 +320,18 @@ onDomReady(async () => {
         location.pathname.replace(/\/+$/, "") +
           `/transactions?limit=${limit}&offset=${offset}&direction=${direction}`,
       );
-      const transactions: TransactionData[] = await response.json();
+      const transactions: TransactionView[] = await response.json();
 
       if (transactions.length < limit) {
         hasMore = false;
       }
 
       const userInfo = await userInfoPromise;
+      // Listing a new transaction shifts the pages, repeating one listed
       for (const transaction of transactions) {
-        createTransactionElement(transaction, userInfo);
+        if (!cards.has(transaction.id)) {
+          createTransactionElement(transaction, userInfo);
+        }
       }
 
       offset += transactions.length;
@@ -319,9 +353,13 @@ onDomReady(async () => {
         },
       );
 
-      // Reload transactions
-      if (response.ok) location.reload();
-      else {
+      if (response.ok) {
+        const { transaction, balances } = await response.json<
+          TransactionChange
+        >();
+        updateTransactionElement(transaction);
+        showBalances(balances);
+      } else {
         const error = await response.json<{ message?: string }>();
         console.error(error);
         alert(error.message || "Failed to vouch for transaction");
@@ -347,8 +385,11 @@ onDomReady(async () => {
       );
 
       if (response.ok) {
-        // Reload transactions
-        location.reload();
+        const { transaction, balances } = await response.json<
+          TransactionChange
+        >();
+        updateTransactionElement(transaction);
+        showBalances(balances);
       } else {
         const error = await response.json<{ message?: string }>();
         alert(error.message || "Failed to revoke transaction");
