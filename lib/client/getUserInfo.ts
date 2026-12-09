@@ -1,27 +1,48 @@
-import { advanceStreak } from "@lib/common/streak.ts";
-import { UserInfo } from "@src/bank/me/+fn.ts";
+import {
+  decideProfileCache,
+  LEGACY_PROFILE_CACHE_KEY,
+  parseProfileCacheEntry,
+  PROFILE_CACHE_KEY,
+  type ProfileCacheEntry,
+  readViewerKey,
+  viewerUserId,
+} from "@lib/common/profileCache.ts";
+import type { UserInfo } from "@src/bank/me/+fn.ts";
 
 /**
- * Whether the server has advanced the streak since `userInfo` was cached:
- * the middleware does that on the first visit a day after the last counted one.
+ * The viewer hint this page was rendered under. Pressing Back after logging
+ * out restores a page from the back/forward cache without running scripts,
+ * still showing the previous viewer's profile; a different (or no) hint by
+ * then means the page must be fetched anew.
  */
-const isStreakOutdated = (userInfo: UserInfo): boolean =>
-  advanceStreak(
-    { days: userInfo.streak_days, at: userInfo.streak_at },
-    Date.now(),
-  ) !== null;
+const renderedViewerKey = readViewerKey(document.cookie);
+addEventListener("pageshow", (event) => {
+  if (event.persisted && readViewerKey(document.cookie) !== renderedViewerKey) {
+    location.reload();
+  }
+});
 
+/**
+ * The logged-in user's profile, from cache if it is theirs and fresh (see
+ * {@link decideProfileCache}), else from `/bank/me`. Without a live session
+ * it drops the cache, heads for the login page and rejects.
+ */
 export const getUserInfo = async (): Promise<UserInfo> => {
-  const cached = localStorage.getItem("MANNR:user-info");
-  if (cached) {
-    const { updatedAt, userInfo } = JSON.parse(cached) as {
-      userInfo: UserInfo;
-      updatedAt?: number;
-    };
-    if (
-      updatedAt && updatedAt + 15 * 3600_000 >= Date.now() &&
-      !isStreakOutdated(userInfo)
-    ) return userInfo;
+  // Cached before profiles were bound to a viewer, so possibly someone else's
+  localStorage.removeItem(LEGACY_PROFILE_CACHE_KEY);
+
+  const viewerKey = readViewerKey(document.cookie);
+  const decision = decideProfileCache(
+    viewerKey,
+    parseProfileCacheEntry<UserInfo>(localStorage.getItem(PROFILE_CACHE_KEY)),
+    Date.now(),
+  );
+  if (decision.action === "use") return decision.userInfo;
+
+  localStorage.removeItem(PROFILE_CACHE_KEY);
+  if (viewerKey === null) {
+    location.assign("/bank/login");
+    throw new Error("Logged out: no viewer hint cookie");
   }
 
   const response = await fetch("/bank/me", {
@@ -32,9 +53,14 @@ export const getUserInfo = async (): Promise<UserInfo> => {
   }
 
   const userInfo = await response.json<UserInfo>();
-  localStorage.setItem(
-    "MANNR:user-info",
-    JSON.stringify({ userInfo, updatedAt: Date.now() }),
-  );
+  // The session changed hands mid-fetch: show it, but never cache it as theirs
+  if (userInfo.userId !== viewerUserId(viewerKey)) return userInfo;
+
+  const entry: ProfileCacheEntry<UserInfo> = {
+    viewerKey,
+    updatedAt: Date.now(),
+    userInfo,
+  };
+  localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(entry));
   return userInfo;
 };

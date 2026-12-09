@@ -1,15 +1,6 @@
-export const parseCookie = (str: string) =>
-  str.length
-    ? str
-      .split(";")
-      .map((v) => v.split("="))
-      .reduce((acc: { [name: string]: string }, v) => {
-        acc[decodeURIComponent(v[0].trim())] = decodeURIComponent(
-          v[1].trim(),
-        );
-        return acc;
-      }, {})
-    : {};
+import { VIEWER_COOKIE } from "../common/profileCache.ts";
+
+export { parseCookie } from "../common/cookie.ts";
 
 export const createCookie = (name: string, value: string, config?: {
   HttpOnly?: boolean;
@@ -25,6 +16,13 @@ export const createCookie = (name: string, value: string, config?: {
       .filter(([_, v]) => v != null && v !== false)
       .map(([k, v]) => v === true ? k : `${k}=${v}`),
   ].join("; ");
+
+/**
+ * The `Domain` of the bank's cookies when answering `hostname`: the whole
+ * site in production, host-only on localhost, where browsers reject it.
+ */
+const toCookieDomain = (hostname: string): string | undefined =>
+  hostname === "localhost" ? undefined : "mannr.org";
 
 /**
  * Builds the `Set-Cookie` value for the `session` cookie. An empty `value` with
@@ -53,5 +51,29 @@ export const createSessionCookie = (
     Path: "/",
     SameSite: "Lax",
     "Max-Age": maxAge,
-    Domain: hostname === "localhost" ? undefined : "mannr.org",
+    Domain: toCookieDomain(hostname),
+  });
+
+/**
+ * Builds the `Set-Cookie` value for the {@link VIEWER_COOKIE}, the readable
+ * twin of the `session` cookie naming whose session it is. Same scope and
+ * lifetime rules as {@link createSessionCookie}, but not `HttpOnly`: pages
+ * read it to tell whose profile they may show from cache. It carries no
+ * secret, so reading or forging it grants nothing.
+ */
+export const createViewerCookie = (
+  value: string,
+  { maxAge, hostname }: {
+    /** Lifetime in seconds */
+    maxAge: number;
+    /** Hostname of the request the cookie is answered to */
+    hostname: string;
+  },
+): string =>
+  createCookie(VIEWER_COOKIE, value, {
+    Secure: true,
+    Path: "/",
+    SameSite: "Lax",
+    "Max-Age": maxAge,
+    Domain: toCookieDomain(hostname),
   });

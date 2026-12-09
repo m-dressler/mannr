@@ -1,8 +1,8 @@
-import { createSessionCookie } from "@lib/server/cookie.ts";
 import {
   toUnsubscribeAllStatement,
   toUnsubscribeStatement,
 } from "@lib/server/push/subscriptions.ts";
+import { clearSession } from "@lib/server/session.ts";
 import type { Statement } from "@lib/server/streak.ts";
 import { BankData } from "../+types.ts";
 
@@ -47,12 +47,10 @@ export const onRequestPost: PagesFunction<Env, string, BankData> = async (
 
   return new Response(null, {
     status: 303,
-    headers: {
-      "Set-Cookie": createSessionCookie("", {
-        maxAge: 0,
-        hostname: new URL(request.url).hostname,
-      }),
-      Location: "/bank/login",
-    },
+    headers: [
+      ...clearSession(new URL(request.url).hostname)
+        .map((c): [string, string] => ["Set-Cookie", c]),
+      ["Location", "/bank/login"],
+    ],
   });
 };

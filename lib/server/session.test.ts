@@ -2,13 +2,15 @@
 import { assertEquals, assertInstanceOf } from "@std/assert";
 import { decodeBase64 } from "@std/encoding/base64";
 import { jwtVerify } from "jose/jwt/verify";
-import { createSessionCookie } from "./cookie.ts";
+import { createSessionCookie, createViewerCookie } from "./cookie.ts";
 import {
+  clearSession,
   createSession,
   isSessionDueForRenewal,
   isSessionRevoked,
   SESSION_RENEW_AFTER_SECONDS,
-  withSessionCookie,
+  type SessionCookies,
+  withSessionCookies,
 } from "./session.ts";
 import { SESSION_TOKEN_AGE_DAYS } from "./token.ts";
 
@@ -19,10 +21,11 @@ const SECRET = btoa("a".repeat(32));
 const PAYLOAD = { email: "a@b.c", userId: 2, roles: 7, sessionVersion: 3 };
 
 /**
- * The claims of the session token in a `Set-Cookie` value. The signature is
- * checked as of {@link T}, so the verdict doesn't depend on the real clock.
+ * The claims of the session token in the session's `Set-Cookie` values. The
+ * signature is checked as of {@link T}, so the verdict doesn't depend on the
+ * real clock.
  */
-const sessionClaims = async (setCookie: string) => {
+const sessionClaims = async ([setCookie]: SessionCookies) => {
   const [, jwt] = setCookie.match(/^session=([^;]+);/) ?? [];
   const { payload } = await jwtVerify(jwt, decodeBase64(SECRET), {
     currentDate: new Date(T * 1000),
@@ -58,7 +61,7 @@ Deno.test("createSession: the token is issued at the given instant", async () =>
 
 Deno.test("createSession: the token expires exactly when the cookie does", async () => {
   const setCookie = await createSession(SECRET, PAYLOAD, "mannr.org", T * 1000);
-  const [, maxAge] = setCookie.match(/; Max-Age=(\d+)/) ?? [];
+  const [, maxAge] = setCookie[0].match(/; Max-Age=(\d+)/) ?? [];
   const { exp } = await sessionClaims(setCookie);
 
   assertEquals(Number(maxAge), SESSION_TOKEN_AGE_DAYS * 86_400);
@@ -90,42 +93,74 @@ Deno.test("createSession: the token carries the user's identity, roles and sessi
   assertEquals({ email, userId, roles, sessionVersion }, PAYLOAD);
 });
 
-Deno.test("withSessionCookie: sets the session cookie, keeping the rest of the response", async () => {
+Deno.test("createSession: names the viewer in a readable cookie that lives as long", async () => {
+  const [session, viewer] = await createSession(
+    SECRET,
+    PAYLOAD,
+    "mannr.org",
+    T * 1000,
+  );
+  const [, maxAge] = session.match(/; Max-Age=(\d+)/) ?? [];
+
+  assertEquals(
+    viewer,
+    createViewerCookie("2.3", {
+      maxAge: Number(maxAge),
+      hostname: "mannr.org",
+    }),
+  );
+});
+
+Deno.test("createSession: both cookies follow the hostname rule", async () => {
+  const cookies = await createSession(SECRET, PAYLOAD, "localhost", T * 1000);
+
+  assertEquals(cookies.map((c) => c.includes("Domain=")), [false, false]);
+});
+
+Deno.test("clearSession: clears the session and the viewer hint together", () => {
+  assertEquals(clearSession("mannr.org"), [
+    createSessionCookie("", { maxAge: 0, hostname: "mannr.org" }),
+    createViewerCookie("", { maxAge: 0, hostname: "mannr.org" }),
+  ]);
+});
+
+/** Stand-ins for a renewed session's cookies */
+const RENEWED: SessionCookies = ["session=renewed", "bank_viewer=2.3"];
+
+Deno.test("withSessionCookies: sets both session cookies, keeping the rest of the response", async () => {
   const original = new Response("body", {
     status: 201,
     headers: { "Content-Type": "text/plain", "Set-Cookie": "theme=dark" },
   });
 
-  const response = withSessionCookie(original, "session=renewed");
+  const response = withSessionCookies(original, RENEWED);
 
   assertEquals(response.status, 201);
   assertEquals(await response.text(), "body");
   assertEquals(response.headers.get("Content-Type"), "text/plain");
-  assertEquals(response.headers.getSetCookie(), [
-    "theme=dark",
-    "session=renewed",
-  ]);
+  assertEquals(response.headers.getSetCookie(), ["theme=dark", ...RENEWED]);
 });
 
-Deno.test("withSessionCookie: works on responses whose headers are immutable", () => {
+Deno.test("withSessionCookies: works on responses whose headers are immutable", () => {
   // Redirects and asset fetches throw on `headers.append`
-  const response = withSessionCookie(
+  const response = withSessionCookies(
     Response.redirect("https://mannr.org/bank", 303),
-    "session=renewed",
+    RENEWED,
   );
 
   assertInstanceOf(response, Response);
-  assertEquals(response.headers.getSetCookie(), ["session=renewed"]);
+  assertEquals(response.headers.getSetCookie(), [...RENEWED]);
 });
 
-Deno.test("withSessionCookie: a session the handler set or cleared itself wins", () => {
+Deno.test("withSessionCookies: a session the handler set or cleared itself wins", () => {
   // e.g. logging out: renewing would put the session straight back
-  const cleared = createSessionCookie("", { maxAge: 0, hostname: "mannr.org" });
-  const original = new Response(null, { headers: { "Set-Cookie": cleared } });
+  const cleared = clearSession("mannr.org");
+  const original = new Response(null);
+  cleared.forEach((cookie) => original.headers.append("Set-Cookie", cookie));
 
-  const response = withSessionCookie(original, "session=renewed");
+  const response = withSessionCookies(original, RENEWED);
 
-  assertEquals(response.headers.getSetCookie(), [cleared]);
+  assertEquals(response.headers.getSetCookie(), [...cleared]);
 });
 
 Deno.test("isSessionRevoked: a session minted at the user's current version stands", () => {

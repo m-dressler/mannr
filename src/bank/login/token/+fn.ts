@@ -41,16 +41,17 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     );
   }
 
+  const setCookies = await createSession(
+    env.APP_SECRET,
+    { email, userId, roles, sessionVersion: user.session_version },
+    url.hostname,
+    Date.now(),
+  );
   return new Response(null, {
     status: 302,
-    headers: {
-      "Set-Cookie": await createSession(
-        env.APP_SECRET,
-        { email, userId, roles, sessionVersion: user.session_version },
-        url.hostname,
-        Date.now(),
-      ),
-      Location: "/bank",
-    },
+    headers: [
+      ...setCookies.map((c): [string, string] => ["Set-Cookie", c]),
+      ["Location", "/bank"],
+    ],
   });
 };

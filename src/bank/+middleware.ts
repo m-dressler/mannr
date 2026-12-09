@@ -1,9 +1,12 @@
-import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
+import { VIEWER_COOKIE } from "@lib/common/profileCache.ts";
+import { parseCookie } from "@lib/server/cookie.ts";
 import {
+  clearSession,
   createSession,
   isSessionDueForRenewal,
   isSessionRevoked,
-  withSessionCookie,
+  toViewerKey,
+  withSessionCookies,
 } from "@lib/server/session.ts";
 import { recordStreakVisit } from "@lib/server/streak.ts";
 import { verifyToken } from "@lib/server/token.ts";
@@ -18,7 +21,9 @@ export const onRequest: PagesFunction<Env> = async ({
   // Whitelist login URL so unauthenticated/banned users can still get there
   if (/^\/bank\/login(\/|$)/.test(url.pathname)) return next();
 
-  const { session: token } = parseCookie(request.headers.get("Cookie") || "");
+  const { session: token, [VIEWER_COOKIE]: viewerKey } = parseCookie(
+    request.headers.get("Cookie") || "",
+  );
   if (!token) {
     return new Response(null, {
       status: 302,
@@ -31,13 +36,13 @@ export const onRequest: PagesFunction<Env> = async ({
   if (verifyResult instanceof Error) {
     return new Response(null, {
       status: 302,
-      headers: {
-        "Set-Cookie": createSessionCookie("", {
-          maxAge: 0,
-          hostname: url.hostname,
-        }),
-        Location: "/bank/login",
-      },
+      headers: [
+        ...clearSession(url.hostname).map((c): [string, string] => [
+          "Set-Cookie",
+          c,
+        ]),
+        ["Location", "/bank/login"],
+      ],
     });
   }
 
@@ -67,13 +72,13 @@ export const onRequest: PagesFunction<Env> = async ({
     // bounce back to login
     return new Response(null, {
       status: 302,
-      headers: {
-        "Set-Cookie": createSessionCookie("", {
-          maxAge: 0,
-          hostname: url.hostname,
-        }),
-        Location: "/bank/login",
-      },
+      headers: [
+        ...clearSession(url.hostname).map((c): [string, string] => [
+          "Set-Cookie",
+          c,
+        ]),
+        ["Location", "/bank/login"],
+      ],
     });
   }
 
@@ -112,9 +117,13 @@ export const onRequest: PagesFunction<Env> = async ({
   // Pass the fresh roles (and JWT defaults) downstream
   data.token = { ...verifyResult.payload, roles: live.roles };
 
-  // Slide the session forward so it only expires after a long absence
-  const response = isSessionDueForRenewal(issuedAt, now)
-    ? withSessionCookie(
+  // Slide the session forward so it only expires after a long absence. A
+  // missing or foreign viewer hint (e.g. a session from before the hint
+  // existed) is renewed too: pages would take its viewer for logged out
+  const response = isSessionDueForRenewal(issuedAt, now) ||
+      viewerKey !==
+        toViewerKey(verifyResult.payload.userId, live.session_version)
+    ? withSessionCookies(
       await next(),
       await createSession(
         env.APP_SECRET,

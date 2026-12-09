@@ -4,8 +4,11 @@ import pushSubscriptionsSql from "@lib/d1/push_subscriptions.sql" with {
   type: "text",
 };
 import usersSql from "@lib/d1/users.sql" with { type: "text" };
-import { createSessionCookie, parseCookie } from "@lib/server/cookie.ts";
-import { SESSION_RENEW_AFTER_SECONDS } from "@lib/server/session.ts";
+import { parseCookie } from "@lib/server/cookie.ts";
+import {
+  clearSession,
+  SESSION_RENEW_AFTER_SECONDS,
+} from "@lib/server/session.ts";
 import {
   createToken,
   SESSION_TOKEN_AGE_DAYS,
@@ -30,8 +33,13 @@ const ORIGIN = "https://mannr.org";
 const SUBJECT = { email: "subject@example.com", userId: 99, roles: 7 };
 const LIVE_VERSION = 1;
 
-/** The `Set-Cookie` value that drops the session, as every handler builds it */
-const CLEARED = createSessionCookie("", { maxAge: 0, hostname: "mannr.org" });
+/**
+ * The `Set-Cookie` values that drop the session and the viewer hint, as
+ * every handler builds them
+ */
+const CLEARED = [...clearSession("mannr.org")];
+/** The viewer hint naming {@link SUBJECT} at {@link LIVE_VERSION} */
+const VIEWER = `${SUBJECT.userId}.${LIVE_VERSION}`;
 
 /**
  * A D1 binding over in-memory SQLite. It covers only the calls the handlers
@@ -135,11 +143,22 @@ const sessionToken = (sessionVersion: number, iat = NOW) =>
     iat,
   );
 
-/** Calls the `/bank` middleware for `/bank/me` with `token` as the session */
-const visit = async (env: ReturnType<typeof setup>["env"], token: string) => {
+/**
+ * Calls the `/bank` middleware for `/bank/me` with `token` as the session
+ * and `viewer` as the viewer hint, which is left out if `null`
+ */
+const visit = async (
+  env: ReturnType<typeof setup>["env"],
+  token: string,
+  viewer: string | null = VIEWER,
+) => {
   const nextCalls: Request[] = [];
   const request = new Request(`${ORIGIN}/bank/me`, {
-    headers: { Cookie: `session=${token}` },
+    headers: {
+      Cookie: viewer === null
+        ? `session=${token}`
+        : `session=${token}; bank_viewer=${viewer}`,
+    },
   });
   const response = await middleware(context({
     request,
@@ -151,6 +170,20 @@ const visit = async (env: ReturnType<typeof setup>["env"], token: string) => {
     },
   }));
   return { response, nextCalls: nextCalls.length };
+};
+
+/**
+ * The values of the `session` and `bank_viewer` cookies `response` sets,
+ * failing unless it sets exactly those two
+ */
+const setCookies = (response: Response) => {
+  const [session, viewer] = response.headers.getSetCookie()
+    .map((cookie) => parseCookie(cookie.split(";")[0]));
+  assertEquals([session, viewer].flatMap(Object.keys), [
+    "session",
+    "bank_viewer",
+  ]);
+  return { session: session.session, viewer: viewer.bank_viewer };
 };
 
 /** The live `session_version` of {@link SUBJECT} */
@@ -169,7 +202,7 @@ Deno.test("middleware: a session from before logging out everywhere is turned aw
 
   assertEquals(response.status, 302);
   assertEquals(response.headers.get("Location"), "/bank/login");
-  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+  assertEquals(response.headers.getSetCookie(), CLEARED);
   assertEquals(nextCalls, 0);
 });
 
@@ -197,15 +230,43 @@ Deno.test("middleware: a session a day old is swapped for a fresh one", async ()
   );
 
   assertEquals(nextCalls, 1);
-  const [setCookie, ...rest] = response.headers.getSetCookie();
-  assertEquals(rest, []);
-  const renewed = await verifyToken(
-    parseCookie(setCookie.split(";")[0]).session,
-    SECRET,
-  );
+  const { session, viewer } = setCookies(response);
+  const renewed = await verifyToken(session, SECRET);
   assert(!(renewed instanceof Error), String(renewed));
   assertEquals(renewed.payload.iat, NOW / 1000);
   assertEquals(renewed.payload.sessionVersion, LIVE_VERSION);
+  assertEquals(viewer, VIEWER);
+});
+
+Deno.test("middleware: a session without the viewer hint gets both cookies anew", async () => {
+  // e.g. a session from before the hint existed: without it, pages would
+  // take the viewer for logged out
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+
+  const { response, nextCalls } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    null,
+  );
+
+  assertEquals(nextCalls, 1);
+  const { session, viewer } = setCookies(response);
+  assert(!(await verifyToken(session, SECRET) instanceof Error));
+  assertEquals(viewer, VIEWER);
+});
+
+Deno.test("middleware: a viewer hint naming someone else is replaced", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+
+  const { response } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    "5.0",
+  );
+
+  assertEquals(setCookies(response).viewer, VIEWER);
 });
 
 /** Calls the magic-link route with a fresh link for {@link SUBJECT} at `sessionVersion` */
@@ -241,8 +302,9 @@ Deno.test("login link: a link at the live version mints a session", async () => 
 
   assertEquals(response.status, 302);
   assertEquals(response.headers.get("Location"), "/bank");
-  const [setCookie] = response.headers.getSetCookie();
-  assert(parseCookie(setCookie.split(";")[0]).session);
+  const { session, viewer } = setCookies(response);
+  assert(session);
+  assertEquals(viewer, VIEWER);
 });
 
 /** Calls the logout route as {@link SUBJECT}, posting `body` if given */
@@ -268,7 +330,7 @@ Deno.test("logout: everywhere=true bumps the session version and clears the cook
   assertEquals(liveVersion(db), LIVE_VERSION + 1);
   assertEquals(response.status, 303);
   assertEquals(response.headers.get("Location"), "/bank/login");
-  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+  assertEquals(response.headers.getSetCookie(), CLEARED);
 });
 
 Deno.test("logout: a bodiless POST logs out only this device", async () => {
@@ -279,7 +341,7 @@ Deno.test("logout: a bodiless POST logs out only this device", async () => {
 
   assertEquals(liveVersion(db), LIVE_VERSION);
   assertEquals(response.status, 303);
-  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+  assertEquals(response.headers.getSetCookie(), CLEARED);
 });
 
 /** Subscribes `endpoint` to pushes for `userId`, straight in the database */
@@ -344,7 +406,7 @@ Deno.test("logout: everywhere=true ends sessions even if stopping pushes fails",
 
   assertEquals(liveVersion(db), LIVE_VERSION + 1);
   assertEquals(response.status, 303);
-  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+  assertEquals(response.headers.getSetCookie(), CLEARED);
 });
 
 Deno.test("logout: this device logs out even if stopping its pushes fails", async () => {
@@ -358,5 +420,5 @@ Deno.test("logout: this device logs out even if stopping its pushes fails", asyn
   );
 
   assertEquals(response.status, 303);
-  assertEquals(response.headers.getSetCookie(), [CLEARED]);
+  assertEquals(response.headers.getSetCookie(), CLEARED);
 });
