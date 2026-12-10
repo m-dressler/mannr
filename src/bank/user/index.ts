@@ -730,11 +730,12 @@ onDomReady(() => {
       e.preventDefault();
       direction = parseTransactionDirection(tab.dataset.direction ?? null);
       history.replaceState(history.state, "", tab.href);
-      // The current tab's pill slides over, the cards swap
+      // The current tab's pill slides over, and the cards follow it:
+      // towards Sent, on the right, they leave to the left (src/style.css)
       withViewTransition(() => {
         markDirectionTab();
         if (latest) render(latest);
-      });
+      }, [direction === "outgoing" ? "swipe-forward" : "swipe-back"]);
     })
   );
 

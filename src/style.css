@@ -33,6 +33,53 @@ html[data-in-page-transition]::view-transition-new(root) {
   animation: none;
 }
 
+/*
+ * Switching a user's history between Received and Sent swipes it along
+ * with the pill: towards Sent (`swipe-forward`, src/bank/user/index.ts)
+ * the cards leave to the left and the others come in from the right;
+ * back, the other way round
+ */
+@keyframes swipe-out-left {
+  to {
+    translate: -100% 0;
+    opacity: 0;
+  }
+}
+@keyframes swipe-in-right {
+  from {
+    translate: 100% 0;
+    opacity: 0;
+  }
+}
+@keyframes swipe-out-right {
+  to {
+    translate: 100% 0;
+    opacity: 0;
+  }
+}
+@keyframes swipe-in-left {
+  from {
+    translate: -100% 0;
+    opacity: 0;
+  }
+}
+html:active-view-transition-type(swipe-forward) {
+  &::view-transition-old(*.history-card) {
+    animation: swipe-out-left 0.3s ease both;
+  }
+  &::view-transition-new(*.history-card) {
+    animation: swipe-in-right 0.3s ease both;
+  }
+}
+html:active-view-transition-type(swipe-back) {
+  &::view-transition-old(*.history-card) {
+    animation: swipe-out-right 0.3s ease both;
+  }
+  &::view-transition-new(*.history-card) {
+    animation: swipe-in-left 0.3s ease both;
+  }
+}
+
 /* The user page's fixed Send/Revoke bar stays on top: cards new to a
    transition would otherwise be stacked over it */
 ::view-transition-group(mps-actions) {

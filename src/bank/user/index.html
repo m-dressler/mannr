@@ -113,7 +113,7 @@
            of the ordinary. A revocable card expands on a tap to offer it -->
       <li
         data-slot="card"
-        class="bg-background-light rounded-lg px-3 py-2.5 border border-gray-700"
+        class="bg-background-light rounded-lg px-3 py-2.5 border border-gray-700 [view-transition-class:history-card]"
       >
         <div class="flex justify-between items-baseline gap-3">
           <p class="min-w-0 font-semibold break-words" data-slot="reason"></p>
@@ -176,6 +176,7 @@
        could pass for a page still loading -->
   <p
     id="transactions-empty"
+    style="view-transition-name: transactions-empty; view-transition-class: history-card"
     data-incoming="{empty_received}"
     data-outgoing="{empty_sent}"
     class="rounded-lg border border-dashed border-gray-700 p-6 text-center text-main/60"
