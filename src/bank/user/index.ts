@@ -93,12 +93,24 @@ onDomReady(() => {
     );
   }
 
-  /** Transaction history tab being viewed, taken from `?direction=` */
-  const direction = parseTransactionDirection(
+  /**
+   * Transaction history tab being viewed: from `?direction=` on load, then
+   * from the tab last clicked
+   */
+  let direction = parseTransactionDirection(
     new URLSearchParams(location.search).get("direction"),
   );
-  document.querySelector(`[data-direction=${direction}]`)
-    ?.setAttribute("aria-current", "page");
+  const directionTabs = document.querySelectorAll<HTMLAnchorElement>(
+    "a[data-direction]",
+  );
+  /** Marks the tab for {@link direction} as the current one */
+  const markDirectionTab = () =>
+    directionTabs.forEach((tab) =>
+      tab.dataset.direction === direction
+        ? tab.setAttribute("aria-current", "page")
+        : tab.removeAttribute("aria-current")
+    );
+  markDirectionTab();
 
   const getElByDatatype = <E extends Element = Element>(dataType: string) =>
     document.querySelector<E>(`[data-type=${dataType}]`);
@@ -419,6 +431,22 @@ onDomReady(() => {
       );
     }
   };
+
+  // Switching tabs only filters the copy already on screen: no navigation,
+  // and no history entry, though the URL follows so a reload keeps the tab.
+  // A modified click still opens the tab the browser's way
+  directionTabs.forEach((tab) =>
+    tab.addEventListener("click", (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      e.preventDefault();
+      direction = parseTransactionDirection(tab.dataset.direction ?? null);
+      history.replaceState(history.state, "", tab.href);
+      markDirectionTab();
+      if (latest) render(latest);
+    })
+  );
 
   subscribe(render);
   // An unchanged copy isn't rendered again, yet may now prove the owner
