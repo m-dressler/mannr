@@ -6,7 +6,8 @@ en:
   revoke: Revoke
   reason: Reason
   available_balance: Available balance
-  revoke_mps: Revoke Masculinity Points from {name}
+  revoke_mps: Revoke Masculinity Points
+  revoke_mps_from: Revoke Masculinity Points from {name}
   transaction_history: Transaction History
   received: Received
   sent: Sent
