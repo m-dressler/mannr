@@ -5,6 +5,7 @@ import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import {
   applyCreated,
   applyTransactionChange,
+  askCandidates,
   type BankStore,
   type CardStatus,
   type HistoryCard,
@@ -29,6 +30,7 @@ import fuzzysort from "fuzzysort";
 import type { TransactionChange } from "@lib/server/transaction/view.ts";
 import BANK_METADATA_RAW from "../meta.json" with { type: "json" };
 import type { CreatedTransaction } from "../api/users/[userId]/transactions/+fn.ts";
+import { type AskPlan, MAX_ASKED } from "@lib/server/transaction/ask.ts";
 
 /** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
 onDomReady(() => {
@@ -230,7 +232,8 @@ onDomReady(() => {
 
   /** The template mapping that renders `card` */
   const toCardTemplate = (
-    { transaction, direction, counterparty, status, canRevoke }: HistoryCard,
+    { transaction, direction, counterparty, status, canRevoke, canAsk }:
+      HistoryCard,
   ): TemplateElementMapper => {
     const toSlots = (map: SlotMapper): TemplateElementMapper =>
       Object.fromEntries(
@@ -238,7 +241,9 @@ onDomReady(() => {
       );
     const id = String(transaction.id);
     const revoked = status.kind === "revoked";
-    const expanded = canRevoke && expandedId === transaction.id;
+    /** Whether the card opens on a tap, to offer what's rarely needed */
+    const expandable = canRevoke || canAsk;
+    const expanded = expandable && expandedId === transaction.id;
 
     return toSlots({
       // Each card glides to its new place when the history re-renders, and
@@ -247,7 +252,7 @@ onDomReady(() => {
         style: { viewTransitionName: `transaction-${transaction.id}` },
         // Out of the running, a revoked card steps back
         classList: revoked ? ["opacity-60"] : [],
-        ...(canRevoke && {
+        ...(expandable && {
           "data-id": id,
           tabIndex: 0,
           role: "button",
@@ -274,8 +279,14 @@ onDomReady(() => {
       "delta-amount": toAmountParts(transaction.delta).amount,
       "btn-vouch": { "data-id": id },
       ...toStatusTemplate(status),
-      // Revoking is rare: offered only on the card tapped open
-      ...(expanded ? { "btn-revoke": { "data-id": id } } : { actions: null }),
+      // Asking for vouches and revoking are rare: offered only on the card
+      // tapped open
+      ...(expanded
+        ? {
+          "btn-ask": canAsk ? { "data-id": id } : null,
+          "btn-revoke": canRevoke ? { "data-id": id } : null,
+        }
+        : { actions: null }),
     });
   };
 
@@ -412,6 +423,150 @@ onDomReady(() => {
       // Opening the sheet is src/js/dialog.ts's, further up the tree
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
       if (id) prepareRevoke(id);
+    } else if (buttonType === "btn-ask") {
+      const id = parseInt(target.getAttribute("data-id") || "0", 10);
+      if (id) prepareAsk(id);
+    }
+  });
+
+  // ######################
+  // # Asking for vouches #
+  // ######################
+
+  const askDialog = document.querySelector<HTMLDialogElement>(
+    "#ask-vouches-modal",
+  )!;
+  const askForm = document.querySelector<HTMLFormElement>(
+    "#ask-vouches-form",
+  )!;
+  const askSearch = document.querySelector<HTMLInputElement>("#ask-search")!;
+  const askTemplater = new HTMLTemplater("#ask-candidates template");
+  /** Elements of the ask sheet, by their `data-type` */
+  const inAsk = <E extends HTMLElement = HTMLElement>(type: string) =>
+    askDialog.querySelector<E>(`[data-type=${type}]`)!;
+  const askSubmit = inAsk<HTMLButtonElement>("ask-submit");
+  /**
+   * The lines of the report after asking, with `[NAMES]` where the names go
+   * (see {@link showAskReport})
+   */
+  const reportLines = (["asked", "unreachable", "skipped"] as const).map(
+    (key) => {
+      const el = inAsk(`report-${key}`);
+      return { key, el, text: el.textContent?.trim() ?? "" };
+    },
+  );
+
+  /** Shows the sheet choosing whom to ask, or the report after asking */
+  const showAskStep = (step: "choose" | "report") => {
+    inAsk("ask-choose").hidden = step !== "choose";
+    inAsk("ask-report").hidden = step !== "report";
+    askSubmit.hidden = step !== "choose";
+    inAsk("close-cancel").hidden = step !== "choose";
+    inAsk("close-done").hidden = step !== "report";
+  };
+
+  /**
+   * Shows how many are picked on the Ask button, which needs one at least;
+   * once {@link MAX_ASKED} are, nobody more may be
+   */
+  const countPicked = () => {
+    const boxes = askForm.querySelectorAll<HTMLInputElement>(
+      "input[name=user]:not([data-vouched])",
+    );
+    const picked = [...boxes].filter((box) => box.checked).length;
+    boxes.forEach((box) => box.disabled = !box.checked && picked >= MAX_ASKED);
+    inAsk("ask-count").textContent = picked > 0 ? `(${picked})` : "";
+    askSubmit.disabled = picked === 0;
+  };
+
+  /**
+   * Readies the ask sheet for transaction `transactionId`: everyone who may
+   * vouch for it, those who already did last and not to be picked
+   */
+  const prepareAsk = (transactionId: number) => {
+    const transaction = latest?.transactions[transactionId];
+    if (!latest || !transaction) return;
+    askForm.reset();
+    askForm.action = `/bank/api/transactions/${transactionId}/ask`;
+    askTemplater.clear();
+    const candidates = askCandidates(
+      latest,
+      transaction,
+      latest.viewer.userId,
+    );
+    // Instantiating nothing would render one blank row
+    if (candidates.length > 0) {
+      askTemplater.instantiate(candidates.map(({ user, vouched }) => ({
+        li: { "data-name": `${user.first_name} ${user.last_name}` },
+        "[data-type=name]": { textContent: user.first_name },
+        input: {
+          value: String(user.id),
+          disabled: vouched,
+          // Never to be picked, whatever the count
+          ...(vouched && { "data-vouched": "" }),
+        },
+        ...(!vouched && { "[data-type=vouched]": null }),
+      })));
+    }
+    inAsk("ask-none").hidden = candidates.length > 0;
+    showAskStep("choose");
+    countPicked();
+  };
+
+  askForm.addEventListener("change", countPicked);
+
+  // Searching hides who doesn't match, keeping whom one picked
+  askSearch.addEventListener("input", () => {
+    const query = askSearch.value.trim().toLowerCase();
+    askDialog.querySelectorAll<HTMLElement>("#ask-candidates li")
+      .forEach((li) =>
+        li.hidden = !(li.dataset.name ?? "").toLowerCase().includes(query)
+      );
+  });
+
+  /**
+   * Says whom asking reached: each line names its people, or goes unshown
+   * without any
+   */
+  const showAskReport = (
+    { asked, withoutNotifications, skipped }: AskPlan,
+  ) => {
+    const names = new Intl.ListFormat(undefined, { type: "conjunction" });
+    const nameOf = (id: number) => latest?.users[id]?.first_name ?? "Someone";
+    const ids = {
+      asked,
+      unreachable: withoutNotifications,
+      skipped,
+    };
+    for (const { key, el, text } of reportLines) {
+      el.hidden = ids[key].length === 0;
+      el.textContent = text.replace(
+        "[NAMES]",
+        names.format(ids[key].map(nameOf)),
+      );
+    }
+    showAskStep("report");
+  };
+
+  // Everyone reached closes the sheet; anyone to tell in person, or no
+  // longer to be asked, is reported in it
+  askForm.addEventListener("form-response", (e) => {
+    if (!(e instanceof CustomEvent)) return;
+    const { success, data } = e.detail as {
+      success: boolean;
+      data: AskPlan | { message?: string } | null;
+    };
+    if (success && data && "asked" in data) {
+      if (data.withoutNotifications.length + data.skipped.length === 0) {
+        askDialog.close();
+        toast("vouches_asked");
+      } else showAskReport(data);
+    } else if (data) {
+      // The answer's toast says why (form.ts shows it); asking again can't
+      // help, and the card may have moved on: the sync shows how
+      console.error(data);
+      askDialog.close();
+      sync();
     }
   });
 

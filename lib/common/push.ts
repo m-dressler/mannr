@@ -2,12 +2,18 @@
  * What a push notification shows: its text, the page a tap opens (an
  * absolute `http(s)` URL) and an optional tag, under which a later
  * notification replaces this one instead of stacking.
+ *
+ * `quietWithin` (seconds, with a tag) rate-limits alerts on the receiving
+ * device: one arriving that soon after the last that alerted under its tag
+ * shows without sound or vibration (see {@link isQuiet}). Nothing else
+ * stops a user-triggered push from being sent again and again.
  */
 export type PushNotification = {
   title: string;
   body: string;
   navigate: string;
   tag?: string;
+  quietWithin?: number;
 };
 
 /**
@@ -88,14 +94,38 @@ export const parsePushMessage = (data: unknown): PushNotification | null => {
     typeof notification.title !== "string" ||
     typeof notification.body !== "string" ||
     !isWebUrl(notification.navigate) ||
-    (notification.tag !== undefined && typeof notification.tag !== "string")
+    (notification.tag !== undefined && typeof notification.tag !== "string") ||
+    (notification.quietWithin !== undefined &&
+      !(typeof notification.quietWithin === "number" &&
+        Number.isFinite(notification.quietWithin) &&
+        notification.quietWithin > 0))
   ) return null;
 
-  const { title, body, navigate, tag } = notification;
-  return tag === undefined
-    ? { title, body, navigate }
-    : { title, body, navigate, tag };
+  const { title, body, navigate, tag, quietWithin } = notification;
+  return {
+    title,
+    body,
+    navigate,
+    ...(tag !== undefined && { tag }),
+    ...(quietWithin !== undefined && { quietWithin }),
+  };
 };
+
+/**
+ * Whether a notification asking to stay quiet for `quietWithin` seconds
+ * after the last alert under its tag, which was at `lastAlertAt` (epoch
+ * ms, `null` if never), arrives within that spell at `now` (epoch ms), so
+ * it shows silently. See {@link PushNotification}.
+ */
+export const isQuiet = (
+  { quietWithin, lastAlertAt, now }: {
+    quietWithin: number | undefined;
+    lastAlertAt: number | null;
+    now: number;
+  },
+): boolean =>
+  quietWithin !== undefined && lastAlertAt !== null &&
+  now - lastAlertAt < quietWithin * 1000;
 
 /**
  * The doorbell: what the service worker posts every open bank page when a

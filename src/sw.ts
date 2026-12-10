@@ -21,7 +21,7 @@
  *
  * @module
  */
-import { parsePushMessage, showAndRing } from "@lib/common/push.ts";
+import { isQuiet, parsePushMessage, showAndRing } from "@lib/common/push.ts";
 import {
   cacheNameFor,
   isStaleCache,
@@ -139,23 +139,67 @@ const readJson = (event: PushEvent): unknown => {
   }
 };
 
+/**
+ * The cache keeping, per tag, when a notification under it last alerted
+ * this device (see `quietWithin` in `PushNotification`). Not a build's, so
+ * a new worker keeps it: one tiny entry per tag that asked to stay quiet.
+ */
+const QUIET_CACHE = "mannr-quiet";
+
+/** The key under which {@link QUIET_CACHE} keeps `tag`'s last alert */
+const quietKey = (tag: string) =>
+  new URL(`/__quiet/${encodeURIComponent(tag)}`, self.location.origin).href;
+
+/** When a notification under `tag` last alerted, in epoch ms; `null` if never or unknown */
+const lastAlertAt = async (tag: string): Promise<number | null> => {
+  try {
+    const kept = await (await caches.open(QUIET_CACHE)).match(quietKey(tag));
+    return kept ? Number(await kept.text()) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Keeps that a notification under `tag` alerted at `now` (epoch ms) */
+const recordAlert = async (tag: string, now: number): Promise<void> => {
+  try {
+    await (await caches.open(QUIET_CACHE)).put(
+      quietKey(tag),
+      new Response(String(now)),
+    );
+  } catch (error) {
+    console.warn("Couldn't keep when a notification alerted", error);
+  }
+};
+
 self.addEventListener("push", (event) => {
   const notification = parsePushMessage(readJson(event));
   if (!notification) return console.warn("Ignoring malformed push", event);
+  const { tag, quietWithin } = notification;
 
-  event.waitUntil(showAndRing({
-    browserShows: event.notification != null,
-    show: () =>
-      self.registration.showNotification(notification.title, {
-        body: notification.body,
-        tag: notification.tag,
-        icon: "/logos/logo_192.png",
-        data: { navigate: notification.navigate },
-      }),
-    // Only the pages this worker controls: the bank's
-    windows: () =>
-      self.clients.matchAll({ type: "window", includeUncontrolled: false }),
-  }));
+  event.waitUntil((async () => {
+    const now = Date.now();
+    const quiet = tag !== undefined &&
+      isQuiet({ quietWithin, lastAlertAt: await lastAlertAt(tag), now });
+    if (tag !== undefined && quietWithin !== undefined && !quiet) {
+      await recordAlert(tag, now);
+    }
+    await showAndRing({
+      // Quiet, the worker shows a silent one in place of the browser's own
+      browserShows: event.notification != null && !quiet,
+      show: () =>
+        self.registration.showNotification(notification.title, {
+          body: notification.body,
+          tag,
+          silent: quiet,
+          icon: "/logos/logo_192.png",
+          data: { navigate: notification.navigate },
+        }),
+      // Only the pages this worker controls: the bank's
+      windows: () =>
+        self.clients.matchAll({ type: "window", includeUncontrolled: false }),
+    });
+  })());
 });
 
 /** The page a tapped notification opens; the bank if it names none */

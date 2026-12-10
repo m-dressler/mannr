@@ -158,6 +158,7 @@ Deno.test("site: every Function answers where its callers call it", async () => 
     "/bank/api/invite",
     "/bank/api/push",
     "/bank/api/sync",
+    "/bank/api/transactions/[transactionId]/ask",
     "/bank/api/transactions/[transactionId]/revoke",
     "/bank/api/transactions/[transactionId]/vouch",
     "/bank/api/users/[userId]/ban",

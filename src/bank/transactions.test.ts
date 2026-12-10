@@ -10,6 +10,11 @@ import { assertEquals } from "@std/assert";
 import { FakeTime } from "@std/testing/time";
 import type { DatabaseSync } from "node:sqlite";
 import type { BankData } from "./+types.ts";
+import { MAX_ASKED } from "@lib/server/transaction/ask.ts";
+import {
+  type AskAnswer,
+  onRequestPost as ask,
+} from "./api/transactions/[transactionId]/ask/+fn.ts";
 import { onRequestPost as revoke } from "./api/transactions/[transactionId]/revoke/+fn.ts";
 import { onRequestPost as vouch } from "./api/transactions/[transactionId]/vouch/+fn.ts";
 import {
@@ -496,6 +501,162 @@ Deno.test("vouch: refused without the vouch role, recording nothing", async () =
 
   assertEquals(response.status, 403);
   assertEquals(vouchesOn(db, id), before);
+});
+
+/** Gives `userId` a device with notifications on */
+const subscribe = (db: DatabaseSync, userId: number) =>
+  db.prepare(
+    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at)
+     VALUES (?, ?, 'key', 'auth', 0)`,
+  ).run(userId, `https://push.example/${userId}`);
+
+/** Posts, as `actor`, a request for `userIds` to vouch for `transactionId` */
+const postAsk = (
+  env: TestEnv,
+  actor: Actor,
+  transactionId: number,
+  userIds: number[],
+) => {
+  const body = new FormData();
+  for (const id of userIds) body.append("user", String(id));
+  return call(ask, {
+    request: new Request(
+      `${ORIGIN}/bank/api/transactions/${transactionId}/ask`,
+      { method: "POST", headers: { Accept: "application/json" }, body },
+    ),
+    env,
+    actor,
+    params: { transactionId: String(transactionId) },
+  });
+};
+
+Deno.test("ask: a party asks those who may vouch, hearing who has no notifications", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  subscribe(db, SAMUEL.userId);
+
+  const { response, notifications } = await postAsk(env, ADMIN, id, [
+    SAMUEL.userId,
+    ALINA.userId,
+  ]);
+
+  assertEquals(response.status, 200);
+  assertEquals(await response.json() as AskAnswer, {
+    asked: [SAMUEL.userId],
+    withoutNotifications: [ALINA.userId],
+    skipped: [],
+  });
+  assertEquals(notifications, 1);
+});
+
+Deno.test("ask: the transaction's recipient may ask too", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const { id } = await pendingMint(env);
+
+  const { response } = await postAsk(env, SELINA, id, [SAMUEL.userId]);
+
+  assertEquals(response.status, 200);
+});
+
+Deno.test("ask: someone not party to the transaction may not ask", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const { id } = await pendingMint(env);
+
+  const { response, notifications } = await postAsk(env, SAMUEL, id, [
+    ALINA.userId,
+  ]);
+
+  assertEquals(response.status, 403);
+  assertEquals(response.headers.get("X-Toast"), "ask_not_party");
+  assertEquals(notifications, 0);
+});
+
+Deno.test("ask: a transaction no longer pending needs no vouches", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const { id } = await pendingMint(env);
+  await postOn(revoke, "revoke", env, ADMIN, id);
+
+  const { response, notifications } = await postAsk(env, ADMIN, id, [
+    SAMUEL.userId,
+  ]);
+
+  assertEquals(response.status, 409);
+  assertEquals(response.headers.get("X-Toast"), "ask_not_pending");
+  assertEquals(notifications, 0);
+});
+
+Deno.test("ask: asking nobody is refused", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const { id } = await pendingMint(env);
+
+  const { response } = await postAsk(env, ADMIN, id, []);
+
+  assertEquals(response.status, 400);
+  assertEquals(response.headers.get("X-Toast"), "ask_invalid");
+});
+
+Deno.test("ask: more than one request may ask, or what isn't an id, is refused", async () => {
+  using _time = new FakeTime(NOW);
+  const { env } = setup();
+  const { id } = await pendingMint(env);
+  const tooMany = Array.from({ length: MAX_ASKED + 1 }, (_, i) => i + 100);
+
+  for (const users of [tooMany, ["2", "Samuel"], ["2.5"]]) {
+    const body = new FormData();
+    for (const user of users) body.append("user", String(user));
+    const { response, notifications } = await call(ask, {
+      request: new Request(`${ORIGIN}/bank/api/transactions/${id}/ask`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body,
+      }),
+      env,
+      actor: ADMIN,
+      params: { transactionId: String(id) },
+    });
+    assertEquals(response.status, 400, String(users.slice(0, 3)));
+    assertEquals(response.headers.get("X-Toast"), "ask_invalid");
+    assertEquals(notifications, 0);
+  }
+});
+
+Deno.test("ask: someone picked twice is asked once", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  subscribe(db, SAMUEL.userId);
+
+  const { response, notifications } = await postAsk(env, ADMIN, id, [
+    SAMUEL.userId,
+    SAMUEL.userId,
+  ]);
+
+  assertEquals((await response.json() as AskAnswer).asked, [SAMUEL.userId]);
+  assertEquals(notifications, 1);
+});
+
+Deno.test("ask: whom nobody may ask, nobody hears from", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  subscribe(db, SELINA.userId);
+
+  // Selina is the recipient: a party, who may not vouch
+  const { response, notifications } = await postAsk(env, ADMIN, id, [
+    SELINA.userId,
+  ]);
+
+  assertEquals(await response.json() as AskAnswer, {
+    asked: [],
+    withoutNotifications: [],
+    skipped: [SELINA.userId],
+  });
+  assertEquals(notifications, 0);
 });
 
 Deno.test("vouch: answers with the transaction's fresh state and balances", async () => {

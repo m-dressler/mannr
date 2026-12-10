@@ -9,6 +9,7 @@ import { assertEquals } from "@std/assert";
 import {
   applyCreated,
   applyTransactionChange,
+  askCandidates,
   type BankStore,
   checkViewer,
   decideProbe,
@@ -503,6 +504,61 @@ Deno.test("toHistoryCard: the loser of a negative mint may accept it without the
   });
 
   assertEquals(toHistoryCard(held, penalty, 2).status.kind, "vouchable");
+});
+
+Deno.test("toHistoryCard: a pending one's creator and recipient may ask for vouches", () => {
+  const held = store({ users: USERS });
+  const pending = { status: "pending" } as const;
+
+  for (
+    const party of [{ created_by_user_id: 2 }, { recipient_user_id: 2 }]
+  ) {
+    assertEquals(
+      toHistoryCard(held, transaction(1, { ...pending, ...party }), 3)
+        .canAsk,
+      true,
+      JSON.stringify(party),
+    );
+  }
+  assertEquals(
+    toHistoryCard(held, transaction(1, pending), 3).canAsk,
+    false,
+    "an outsider",
+  );
+  assertEquals(
+    toHistoryCard(held, transaction(1, { created_by_user_id: 2 }), 3).canAsk,
+    false,
+    "an active one",
+  );
+});
+
+Deno.test("askCandidates: who may vouch, already vouched last, never parties, the banned or the asker", () => {
+  const held = store({
+    users: byId([
+      user(1, "Mauritz", 0),
+      user(2, "Samuel", 0),
+      user(3, "Selina", 0),
+      user(4, "Alina", 0),
+      user(5, "Charlotte", 0),
+      user(6, "Linda", 0, { mayVouch: false }),
+      user(7, "Banned", 0, { banned: true }),
+    ]),
+    // Alina vouched already
+    vouches: { 1: [4] },
+  });
+  // Selina's pending mint to Samuel, who asks
+  const pending = transaction(1, {
+    status: "pending",
+    recipient_user_id: 2,
+    created_by_user_id: 3,
+  });
+
+  assertEquals(
+    askCandidates(held, pending, 2).map((
+      { user, vouched },
+    ) => [user.first_name, vouched]),
+    [["Charlotte", false], ["Mauritz", false], ["Alina", true]],
+  );
 });
 
 Deno.test("toHistoryCard: revokers may revoke what isn't revoked yet", () => {

@@ -19,6 +19,13 @@ en:
   status_pending: Pending
   status_vouched: Vouched
   status_revoked: Revoked
+  ask_for_vouches: Ask for vouches
+  ask_submit: Ask
+  ask_none: Nobody else can vouch for this one.
+  ask_report_asked: "Asked: [NAMES]."
+  ask_report_unreachable: "Notifications off, so tell them in person: [NAMES]."
+  ask_report_skipped: "Vouched already or can't anymore: [NAMES]."
+  done: Done
   empty_received: No Masculinity Points received yet.
   empty_sent: No Masculinity Points sent yet.
   custom_reason: Custom Reason
@@ -36,6 +43,7 @@ en:
     mps_updated: "{name}'s Masculinity Points have been updated"
     user_banned: User banned
     user_unbanned: User unbanned
+    vouches_asked: Asked for vouches 📣
     errors:
       - name: user_not_found
         message: User not found.
@@ -71,3 +79,11 @@ en:
         message: Couldn't vouch for that transaction. Please try again.
       - name: revoke_failed
         message: Couldn't revoke that transaction. Please try again.
+      - name: ask_failed
+        message: Couldn't ask for vouches. Please try again.
+      - name: ask_invalid
+        message: Pick who to ask.
+      - name: ask_not_party
+        message: Only whoever created or receives it may ask for vouches.
+      - name: ask_not_pending
+        message: It needs no more vouches.

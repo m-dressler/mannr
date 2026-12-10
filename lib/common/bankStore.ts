@@ -385,6 +385,11 @@ export type HistoryCard = {
   status: CardStatus;
   /** Whether the viewer may revoke it */
   canRevoke: boolean;
+  /**
+   * Whether the viewer may ask people to vouch for it: pending, and theirs,
+   * as its creator or recipient (see {@link askCandidates})
+   */
+  canAsk: boolean;
 };
 
 /** The {@link CardStatus} of `transaction` for a viewer who `mayVouch` */
@@ -442,5 +447,39 @@ export const toHistoryCard = (
     }),
     canRevoke: hasRole(roles, "revoke_transaction") &&
       transaction.status !== "revoked",
+    canAsk: transaction.status === "pending" &&
+      (transaction.created_by_user_id === userId ||
+        transaction.recipient_user_id === userId),
   };
 };
+
+/** Someone the asker may ask to vouch, and whether they already did */
+export type AskCandidate = { user: UiUser; vouched: boolean };
+
+/**
+ * Whom user `askerId` may ask to vouch for `transaction`: everyone in
+ * `store` who may vouch for it (see {@link mayVouchFor}), neither banned
+ * nor the asker, by first name. Those who already vouched come last, to be
+ * shown but not asked again.
+ */
+export const askCandidates = (
+  store: BankStore,
+  transaction: SyncedTransaction,
+  askerId: number,
+): AskCandidate[] =>
+  Object.values(store.users)
+    .filter((user) =>
+      user.id !== askerId && !user.banned &&
+      mayVouchFor(transaction, {
+        userId: user.id,
+        hasVouchRole: user.mayVouch,
+      })
+    )
+    .map((user) => ({
+      user,
+      vouched: hasVouched(store, transaction.id, user.id),
+    }))
+    .sort((a, b) =>
+      Number(a.vouched) - Number(b.vouched) ||
+      a.user.first_name.localeCompare(b.user.first_name)
+    );

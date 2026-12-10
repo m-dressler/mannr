@@ -2,6 +2,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { MAX_PLAINTEXT_BYTES } from "@lib/server/push/encrypt.ts";
 import {
+  isQuiet,
   isSyncMessage,
   MAX_BODY_CHARACTERS,
   MAX_TITLE_CHARACTERS,
@@ -41,6 +42,50 @@ Deno.test("parsePushMessage: reads back what toPushMessage sent", () => {
 Deno.test("parsePushMessage: a tag is optional", () => {
   const { tag: _, ...untagged } = NOTIFICATION;
   assertEquals(parsePushMessage(toPushMessage(untagged)), untagged);
+});
+
+Deno.test("parsePushMessage: a quiet spell reads back, and is optional", () => {
+  const quiet = { ...NOTIFICATION, quietWithin: 3600 };
+  assertEquals(parsePushMessage(toPushMessage(quiet)), quiet);
+  assertEquals(parsePushMessage(toPushMessage(NOTIFICATION)), NOTIFICATION);
+});
+
+Deno.test("parsePushMessage: a quiet spell must be a positive number of seconds", () => {
+  for (const quietWithin of ["3600", -1, 0, Infinity]) {
+    assertEquals(
+      parsePushMessage({
+        web_push: 8030,
+        notification: { ...NOTIFICATION, quietWithin },
+      }),
+      null,
+      String(quietWithin),
+    );
+  }
+});
+
+Deno.test("isQuiet: an alert within the quiet spell keeps the next one silent", () => {
+  assertEquals(
+    isQuiet({ quietWithin: 3600, lastAlertAt: 1_000_000, now: 2_000_000 }),
+    true,
+  );
+});
+
+Deno.test("isQuiet: past the quiet spell, it alerts again", () => {
+  assertEquals(
+    isQuiet({ quietWithin: 3600, lastAlertAt: 0, now: 3_600_000 }),
+    false,
+  );
+});
+
+Deno.test("isQuiet: never alerted, or no spell to keep, it alerts", () => {
+  assertEquals(
+    isQuiet({ quietWithin: 3600, lastAlertAt: null, now: 5 }),
+    false,
+  );
+  assertEquals(
+    isQuiet({ quietWithin: undefined, lastAlertAt: 4, now: 5 }),
+    false,
+  );
 });
 
 Deno.test("parsePushMessage: anything else is no notification", () => {

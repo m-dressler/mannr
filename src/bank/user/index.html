@@ -150,8 +150,16 @@
         </div>
         <div
           data-slot="actions"
-          class="flex justify-end mt-2.5 pt-2.5 border-t border-gray-700"
+          class="flex justify-end gap-2 mt-2.5 pt-2.5 border-t border-gray-700"
         >
+          <button
+            data-slot="btn-ask"
+            data-dialog="ask-vouches-modal"
+            class="h-9 px-4 py-0 rounded-full text-sm font-semibold bg-main/10 hover:bg-main/20"
+            data-needs-network
+          >
+            {ask_for_vouches}
+          </button>
           <button
             data-slot="btn-revoke"
             data-dialog="revoke-transaction-modal"
@@ -383,6 +391,80 @@
       </footer>
     </form>
   </dialog>
+  <!-- Asking those who were there to vouch for a pending card of one's
+       own; its Ask button points the form at the card (index.ts). Once
+       sent, it says whom the push reached, and whom to tell in person -->
+  <dialog class="modal" closedby="any" id="ask-vouches-modal">
+    <form method="post" id="ask-vouches-form" enhance>
+      <header>
+        <h4>{ask_for_vouches}</h4>
+      </header>
+      <main>
+        <div data-type="ask-choose">
+          <search class="flex items-center w-full gap-1 mb-2">
+            <input
+              type="search"
+              id="ask-search"
+              class="grow h-10"
+              placeholder="{global.search_placeholder}"
+            >
+            <img
+              src="@lib/client/icons/search.svg"
+              inline
+              class="w-6 h-6"
+              fill="white"
+            >
+          </search>
+          <ol id="ask-candidates" class="max-h-[50dvh] overflow-y-auto w-full">
+            <template>
+              <li>
+                <label
+                  class="flex items-center gap-3 min-h-11 cursor-pointer has-[input:disabled]:cursor-default has-[input:disabled]:text-main/40"
+                >
+                  <span data-type="name" class="grow"></span>
+                  <span data-type="vouched" class="text-xs text-green-300">
+                    {status_vouched}
+                  </span>
+                  <input
+                    type="checkbox"
+                    name="user"
+                    class="w-5 h-5 accent-red"
+                  >
+                </label>
+              </li>
+            </template>
+          </ol>
+          <p data-type="ask-none" class="text-main/60" hidden>{ask_none}</p>
+        </div>
+        <div data-type="ask-report" class="space-y-2" hidden>
+          <p data-type="report-asked">{ask_report_asked}</p>
+          <p data-type="report-unreachable" class="text-yellow-500">
+            {ask_report_unreachable}
+          </p>
+          <p data-type="report-skipped" class="text-main/60">
+            {ask_report_skipped}
+          </p>
+        </div>
+        <p class="mt-3 text-sm text-yellow-500" data-offline-hint hidden>
+          {offline.hint}
+        </p>
+      </main>
+      <footer>
+        <button
+          type="button"
+          data-dialog-close
+          data-type="ask-close"
+          class="bg-main/10 hover:bg-main/20"
+        >
+          <span data-type="close-cancel">{cancel}</span>
+          <span data-type="close-done" hidden>{done}</span>
+        </button>
+        <button type="submit" data-type="ask-submit" data-needs-network>
+          {ask_submit} <span data-type="ask-count"></span>
+        </button>
+      </footer>
+    </form>
+  </dialog>
   <!-- Banning is one icon beside the owner's name: this asks first -->
   <dialog class="modal" closedby="any" id="ban-modal">
     <form method="post" enhance data-role="ban-form">
@@ -464,6 +546,11 @@
     name="user_unbanned"
     data-type="success"
     value="{toast.user_unbanned}"
+  ></data>
+  <data
+    name="vouches_asked"
+    data-type="success"
+    value="{toast.vouches_asked}"
   ></data>
   {#each toast.errors as error}
   <data
