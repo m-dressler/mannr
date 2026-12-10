@@ -34,7 +34,8 @@
 </div>
 <div id="profile" class="contents" hidden>
 <!-- Who the owner is, in one row lined up with the history below: picture
-     left, name and balance beside it -->
+     left, name and balance beside it, and for those who may ban, a quiet
+     ban (or, banned, unban) at the end: it's rarely wanted -->
 <div class="flex items-center gap-4 w-full max-w-2xl mb-8">
   <img
     id="profile-picture"
@@ -48,39 +49,38 @@
       <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps></span>
     </p>
   </div>
+  <div class="ml-auto shrink-0">
+    <button
+      type="button"
+      data-role="ban-btn"
+      data-dialog="ban-modal"
+      title="{ban_user}"
+      aria-label="{ban_user}"
+      class="w-11 h-11 p-2.5 rounded-full bg-transparent text-main/30 hover:bg-main/10 hover:text-red disabled:bg-transparent"
+      data-needs-network
+      hidden
+    >
+      <img src="@lib/client/icons/ban.svg" inline class="w-full h-full">
+    </button>
+    <form method="post" enhance data-role="unban-form" hidden>
+      <button
+        type="submit"
+        title="{unban_user}"
+        aria-label="{unban_user}"
+        class="w-11 h-11 p-2.5 rounded-full bg-transparent text-red hover:bg-main/10 hover:text-red/70 disabled:bg-transparent"
+        data-needs-network
+      >
+        <img src="@lib/client/icons/ban.svg" inline class="w-full h-full">
+      </button>
+    </form>
+  </div>
 </div>
 
-<div
-  id="ban-controls"
-  class="mb-6 flex flex-col items-center gap-2"
+<p
+  id="banned-banner"
+  class="mb-6 text-yellow-500 text-sm"
   hidden
->
-  <p
-    data-role="banned-banner"
-    class="text-yellow-500 text-sm"
-    hidden
-  >{banned_banner}</p>
-  <form
-    method="post"
-    enhance
-    data-role="ban-form"
-    hidden
-  >
-    <button type="submit" class="bg-red text-sm py-1" data-needs-network>
-      {ban_user}
-    </button>
-  </form>
-  <form
-    method="post"
-    enhance
-    data-role="unban-form"
-    hidden
-  >
-    <button type="submit" class="bg-green-700 text-sm py-1" data-needs-network>
-      {unban_user}
-    </button>
-  </form>
-</div>
+>{banned_banner}</p>
 
 <section class="transactions-section w-full max-w-2xl">
   <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
@@ -370,6 +370,33 @@
       </footer>
     </form>
   </dialog>
+  <!-- Banning is one icon beside the owner's name: this asks first -->
+  <dialog class="modal" closedby="any" id="ban-modal">
+    <form method="post" enhance data-role="ban-form">
+      <header>
+        <h4 data-type="owner-named">{ban_confirm_title, name: [NAME]}</h4>
+      </header>
+      <main>
+        <p data-type="owner-named">{ban_confirm_body, name: [NAME]}</p>
+        <p class="mt-3 text-sm text-yellow-500" data-offline-hint hidden>
+          {offline.hint}
+        </p>
+      </main>
+      <footer>
+        <button
+          type="button"
+          data-dialog-close
+          class="bg-main/10 hover:bg-main/20"
+        >
+          {cancel}
+        </button>
+        <button type="submit" data-needs-network>
+          <img src="@lib/client/icons/ban.svg" inline class="w-5 h-5 shrink-0">
+          {ban}
+        </button>
+      </footer>
+    </form>
+  </dialog>
   <!-- The revocation of one history card; its revoke button points the
        form at that transaction (index.ts) -->
   <dialog class="modal" closedby="any" id="revoke-transaction-modal">
@@ -391,7 +418,7 @@
       <footer>
         <button
           type="button"
-          data-type="cancel-btn"
+          data-dialog-close
           class="bg-main/10 hover:bg-main/20"
         >
           {cancel}

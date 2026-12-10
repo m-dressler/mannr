@@ -1,6 +1,7 @@
 /**
- * Opens the modal dialog a `button[data-dialog]` names by id. Delegated from
- * the document, so buttons rendered after load (history cards) work too.
+ * Opens the modal dialog a `button[data-dialog]` names by id, and closes the
+ * one a `button[data-dialog-close]` sits in. Delegated from the document, so
+ * buttons rendered after load (history cards) work too.
  * On phones, where dialogs are bottom sheets, dragging one down closes it.
  *
  * @module
@@ -8,6 +9,11 @@
 import { isSheetDismissed } from "@lib/common/sheetDrag.ts";
 
 document.addEventListener("click", (e) => {
+  const closer = e.target instanceof Element
+    ? e.target.closest<HTMLButtonElement>("button[data-dialog-close]")
+    : null;
+  if (closer) return closer.closest("dialog")?.close();
+
   const button = e.target instanceof Element
     ? e.target.closest<HTMLButtonElement>("button[data-dialog]")
     : null;

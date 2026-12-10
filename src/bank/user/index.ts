@@ -268,8 +268,6 @@ onDomReady(() => {
   const revokeForm = document.querySelector<HTMLFormElement>(
     "#revoke-transaction-form",
   )!;
-  revokeDialog.querySelector("[data-type=cancel-btn]")!
-    .addEventListener("click", () => revokeDialog.close());
 
   /** Readies the revoke sheet for transaction `transactionId` */
   const prepareRevoke = (transactionId: number) => {
@@ -348,21 +346,25 @@ onDomReady(() => {
   // # Ban / unban control toggle #
   // ##############################
 
-  const banControls = document.getElementById("ban-controls");
-  const banForm = banControls?.querySelector<HTMLFormElement>(
+  /** The quiet icon opening the ban confirmation, whose form bans */
+  const banButton = document.querySelector<HTMLButtonElement>(
+    "[data-role=ban-btn]",
+  );
+  const banForm = document.querySelector<HTMLFormElement>(
     "[data-role=ban-form]",
   );
-  const unbanForm = banControls?.querySelector<HTMLFormElement>(
+  const unbanForm = document.querySelector<HTMLFormElement>(
     "[data-role=unban-form]",
   );
-  const banner = banControls?.querySelector<HTMLElement>(
-    "[data-role=banned-banner]",
-  );
+  const banner = document.getElementById("banned-banner");
   if (banForm) banForm.action = `${userApi}/ban`;
   if (unbanForm) unbanForm.action = `${userApi}/unban`;
-  // The form's own toast says it worked; the sync shows the new state
+  // The form's own toast says it worked, the confirmation closes, and the
+  // sync shows the new state
   const onBanResponse = (e: Event) => {
-    if (e instanceof CustomEvent && e.detail?.success) sync();
+    if (!(e instanceof CustomEvent && e.detail?.success)) return;
+    (e.target as HTMLFormElement).closest("dialog")?.close();
+    sync();
   };
   banForm?.addEventListener("form-response", onBanResponse);
   unbanForm?.addEventListener("form-response", onBanResponse);
@@ -375,14 +377,12 @@ onDomReady(() => {
     const targetIsBanned = owner.banned;
     // The API refuses transactions on a banned user anyway
     if (mpsActions) mpsActions.hidden = targetIsBanned;
-    if (!banControls) return;
     const viewerCanBan = hasRole(store.viewer.roles, "ban_users") &&
       profileUserId !== store.viewer.userId;
 
-    if (banner) banner.hidden = !targetIsBanned;
     // Non-admins still see the banner so the profile is honest about it
-    banControls.hidden = !viewerCanBan && !targetIsBanned;
-    if (banForm) banForm.hidden = !viewerCanBan || targetIsBanned;
+    if (banner) banner.hidden = !targetIsBanned;
+    if (banButton) banButton.hidden = !viewerCanBan || targetIsBanned;
     if (unbanForm) unbanForm.hidden = !viewerCanBan || !targetIsBanned;
   };
 

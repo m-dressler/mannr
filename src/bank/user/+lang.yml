@@ -21,6 +21,10 @@ en:
   banned_banner: This user is banned and cannot access the Mannr Bank.
   user_not_found: This user doesn't exist.
   ban_user: Ban user
+  ban: Ban
+  ban_confirm_title: Ban {name}?
+  ban_confirm_body: >-
+    {name} loses access to the Mannr Bank until someone unbans them.
   unban_user: Unban user
   toast:
     transaction_success: Transaction successful!
