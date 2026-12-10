@@ -43,6 +43,25 @@
 
 /** Base styles for the entire application */
 @layer base {
+  /* Taps answer with the pressed states below, not the browser's grey
+     flash, and a double tap doesn't zoom (pinching still does) */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Installed, it's an app: the page doesn't rubber-band or pull to
+     refresh, and a long press doesn't preview links or save images */
+  @media (display-mode: standalone) {
+    html {
+      overscroll-behavior: none;
+    }
+    a,
+    img {
+      -webkit-touch-callout: none;
+    }
+  }
+
   body {
     @apply flex flex-col min-h-dvh bg-background text-main;
   }
@@ -54,7 +73,8 @@
    * indicator. env() is 0 everywhere else.
    */
   header {
-    @apply bg-background-light;
+    /* The app's chrome: a long press doesn't start selecting it */
+    @apply bg-background-light select-none;
     padding: max(0.5rem, env(safe-area-inset-top))
       max(0.5rem, env(safe-area-inset-right)) 0.5rem
       max(0.5rem, env(safe-area-inset-left));
@@ -82,7 +102,12 @@
 
   button {
     @apply px-4 py-2 bg-red text-main rounded hover:bg-red/80 transition-colors
-      cursor-pointer;
+      cursor-pointer select-none;
+  }
+
+  /* Pressed in, at once, as a native control is */
+  button:enabled:active {
+    scale: 0.97;
   }
 
   button[disabled] {
@@ -261,6 +286,12 @@
       overflow-auto mx-auto drop-shadow-lg border border-[#ffffff33];
   }
 
+  /* Scrolling a dialog or its list to the end doesn't scroll the page */
+  dialog.modal > :first-child:last-child,
+  dialog.modal ol {
+    @apply overscroll-contain;
+  }
+
   dialog.modal header {
     @apply flex justify-between items-center p-3;
   }
@@ -349,5 +380,18 @@
 
   .badge-revoked {
     @apply bg-red-700;
+  }
+
+  /* Asked for less motion: sheets and toasts appear and go without
+     sliding */
+  @media (prefers-reduced-motion: reduce) {
+    dialog.modal,
+    dialog.modal[open] {
+      transition: none;
+      animation: none;
+    }
+    .toast {
+      transition: none;
+    }
   }
 }
