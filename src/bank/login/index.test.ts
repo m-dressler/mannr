@@ -22,7 +22,7 @@ const copyOf = (viewerKey: string): BankStore => ({
   viewer: {} as BankStore["viewer"],
   users: {},
   transactions: {},
-  vouched: [],
+  vouches: {},
 });
 
 /** The globals the browser stand-ins replace, to put back after a test */

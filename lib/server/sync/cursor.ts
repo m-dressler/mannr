@@ -15,7 +15,7 @@ import { toViewerKey } from "../session.ts";
  * `/bank/api/sync` sends per row changes, so every client fetches all rows
  * anew in the new shape instead of merging changes into stale ones.
  */
-export const SYNC_EPOCH = 1;
+export const SYNC_EPOCH = 2;
 
 /**
  * Reads the global version of synced data. Also fits as a subquery, so a

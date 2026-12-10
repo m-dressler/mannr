@@ -29,6 +29,15 @@ import { formatCursor, SYNC_VERSION_SQL, type SyncViewer } from "./cursor.ts";
 export type SyncedTransaction = Transaction & { vouch_count: number };
 
 /**
+ * A vouch as every member may see it: who vouched for which transaction.
+ * Vouches are append-only, never changed or taken back.
+ */
+export type SyncedVouch = { transaction_id: number; voucher_user_id: number };
+
+/** The `transaction_vouches` columns of a {@link SyncedVouch} */
+export const VOUCH_COLUMNS = "transaction_id, voucher_user_id";
+
+/**
  * How many rows of each kind a client holds once in sync. A client whose
  * merged copy holds other counts drifted, and fetches everything anew.
  */
@@ -36,8 +45,8 @@ export type SyncCounts = {
   /** Every user but the Bank's own, which no listing shows */
   users: number;
   transactions: number;
-  /** The viewer's own vouches */
-  vouched: number;
+  /** Every member's vouches */
+  vouches: number;
 };
 
 /** Something that happened to the viewer while answering this very request */
@@ -58,8 +67,8 @@ export type SyncPayload = {
   users: UiUser[];
   /** Transactions changed past `since` */
   transactions: SyncedTransaction[];
-  /** Ids of the transactions the viewer vouched for past `since` */
-  vouched: number[];
+  /** Vouches made past `since`, everyone's */
+  vouches: SyncedVouch[];
   counts: SyncCounts;
   events: SyncEvent[];
 };
@@ -76,23 +85,21 @@ export const toChangedTransactionsSql = (since: number): string =>
     WHERE version > ${sqlInteger(since)} ORDER BY id`;
 
 /**
- * Reads `{ transaction_id }` of the vouches by `viewerId` changed past
- * global version `since`. Vouches are append-only, so changed means new.
+ * Reads the {@link SyncedVouch}es changed past global version `since`, in
+ * the order they were made. Vouches are append-only, so changed means new.
  */
-export const toChangedVouchesSql = (viewerId: number, since: number): string =>
-  `SELECT transaction_id FROM transaction_vouches
-    WHERE voucher_user_id = ${sqlInteger(viewerId)}
-      AND version > ${sqlInteger(since)}
-    ORDER BY transaction_id`;
+export const toChangedVouchesSql = (since: number): string =>
+  `SELECT ${VOUCH_COLUMNS} FROM transaction_vouches
+    WHERE version > ${sqlInteger(since)}
+    ORDER BY id`;
 
-/** Reads the {@link SyncCounts} for `viewerId` */
-export const toCountsSql = (viewerId: number): string =>
+/** Reads the {@link SyncCounts} */
+export const toCountsSql = (): string =>
   `SELECT
      (SELECT COUNT(*) FROM users WHERE id != ${sqlInteger(BANK_USER_ID)})
        AS users,
      (SELECT COUNT(*) FROM transactions) AS transactions,
-     (SELECT COUNT(*) FROM transaction_vouches
-       WHERE voucher_user_id = ${sqlInteger(viewerId)}) AS vouched`;
+     (SELECT COUNT(*) FROM transaction_vouches) AS vouches`;
 
 /**
  * The rows of the statements of {@link toSnapshotSql}, in their order: the
@@ -102,7 +109,7 @@ export type SnapshotRows = [
   version: Array<{ version: number }>,
   users: UiUserRow[],
   transactions: SyncedTransaction[],
-  vouched: Array<{ transaction_id: number }>,
+  vouches: SyncedVouch[],
   counts: SyncCounts[],
   viewer: ViewerRow[],
 ];
@@ -116,8 +123,8 @@ export const toSnapshotSql = (viewerId: number, since: number): string[] => [
   SYNC_VERSION_SQL,
   toChangedUsersSql(since),
   toChangedTransactionsSql(since),
-  toChangedVouchesSql(viewerId, since),
-  toCountsSql(viewerId),
+  toChangedVouchesSql(since),
+  toCountsSql(),
   toViewerSql(viewerId),
 ];
 
@@ -131,7 +138,7 @@ export const toSyncPayload = (
   {
     viewer,
     since,
-    rows: [[{ version }], users, transactions, vouched, [counts], [profile]],
+    rows: [[{ version }], users, transactions, vouches, [counts], [profile]],
     streakReward,
   }: {
     viewer: SyncViewer;
@@ -147,7 +154,7 @@ export const toSyncPayload = (
     viewer: toUserInfo(profile),
     users: users.map(toUiUser),
     transactions,
-    vouched: vouched.map(({ transaction_id }) => transaction_id),
+    vouches,
     counts,
     events: streakReward > 0
       ? [{ type: "streak_reward", mps: streakReward }]

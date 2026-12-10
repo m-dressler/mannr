@@ -1,17 +1,18 @@
+import { hasRole } from "@lib/common/roles.ts";
 import md5 from "blueimp-md5";
 
 /**
  * The `users` columns {@link toUiUser} needs, for queries to select
- * explicitly. `email` and `banned_at` are read only to derive the public
- * `gravatarId` and `banned`; neither leaves the server as is.
+ * explicitly. `email`, `banned_at` and `roles` are read only to derive the
+ * public `gravatarId`, `banned` and `mayVouch`; none leaves the server as is.
  */
 export const UI_USER_COLUMNS =
-  "id, first_name, last_name, mps, email, banned_at";
+  "id, first_name, last_name, mps, email, banned_at, roles";
 
 /** A `users` row as selected with {@link UI_USER_COLUMNS} */
 export type UiUserRow = Pick<
   User,
-  "id" | "first_name" | "last_name" | "mps" | "email" | "banned_at"
+  "id" | "first_name" | "last_name" | "mps" | "email" | "banned_at" | "roles"
 >;
 
 /**
@@ -26,4 +27,5 @@ export const toUiUser = (user: UiUserRow): UiUser => ({
   mps: user.mps,
   gravatarId: md5(user.email),
   banned: user.banned_at !== null,
+  mayVouch: hasRole(user.roles, "vouch_mt"),
 });

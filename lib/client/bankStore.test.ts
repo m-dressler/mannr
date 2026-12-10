@@ -74,7 +74,7 @@ const storeOf = (viewerKey: string): BankStore => ({
   viewer: viewerOf(viewerKey),
   users: {},
   transactions: { [PENDING.id]: PENDING },
-  vouched: [],
+  vouches: {},
 });
 
 /** A full sync answer for `viewerKey` holding nothing */
@@ -84,8 +84,8 @@ const fullSync = (viewerKey: string): SyncPayload => ({
   viewer: viewerOf(viewerKey),
   users: [],
   transactions: [],
-  vouched: [],
-  counts: { users: 0, transactions: 0, vouched: 0 },
+  vouches: [],
+  counts: { users: 0, transactions: 0, vouches: 0 },
   events: [],
 });
 
@@ -322,9 +322,10 @@ Deno.test("a write's answer shows at once, before any sync", async () => {
 
   const latest = shown[shown.length - 1];
   assertEquals(latest.transactions[PENDING.id].status, "active");
-  assertEquals(latest.vouched, [PENDING.id]);
+  const own = { [PENDING.id]: [latest.viewer.userId] };
+  assertEquals(latest.vouches, own);
   const stored = JSON.parse(page.storage.getItem(BANK_STORE_KEY) ?? "null");
-  assertEquals(stored?.vouched, [PENDING.id]);
+  assertEquals(stored?.vouches, own);
 });
 
 Deno.test("a write's answer is not applied to another viewer's page", async () => {
@@ -335,7 +336,10 @@ Deno.test("a write's answer is not applied to another viewer's page", async () =
   subscribe((store) => shown.push(store));
 
   page.setViewer(Y);
-  update((store) => ({ ...store, vouched: [PENDING.id] }));
+  update((store) => ({
+    ...store,
+    vouches: { [PENDING.id]: [store.viewer.userId] },
+  }));
 
   assertEquals(shown.length, 1);
   assertEquals(page.navigations, ["reload"]);

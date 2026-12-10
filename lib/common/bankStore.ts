@@ -8,6 +8,7 @@
 import type {
   SyncCounts,
   SyncedTransaction,
+  SyncedVouch,
   SyncPayload,
 } from "@lib/server/sync/payload.ts";
 import type {
@@ -18,11 +19,11 @@ import type {
 import type { UserInfo } from "@lib/server/viewer.ts";
 import { displayName } from "./displayName.ts";
 import { hasRole } from "./roles.ts";
-import { isSelfPenalty } from "./selfPenalty.ts";
 import {
   getTransactionDirection,
   type TransactionDirection,
 } from "./transactionDirection.ts";
+import { mayVouchFor } from "./vouch.ts";
 
 /** `localStorage` key of the {@link BankStore} */
 export const BANK_STORE_KEY = "MANNR:bank:v1";
@@ -66,8 +67,8 @@ export type BankStore = {
   viewer: UserInfo;
   users: Record<string, UiUser>;
   transactions: Record<string, SyncedTransaction>;
-  /** Ids of the transactions the viewer vouched for */
-  vouched: number[];
+  /** Who vouched for each transaction: voucher ids by transaction id */
+  vouches: Record<string, number[]>;
 };
 
 /**
@@ -174,7 +175,7 @@ export const parseStore = (raw: string | null): BankStore | null => {
       isRecord(parsed.viewer) &&
       isRecord(parsed.users) &&
       isRecord(parsed.transactions) &&
-      Array.isArray(parsed.vouched)
+      isRecord(parsed.vouches)
     ) {
       return {
         viewerKey: parsed.viewerKey,
@@ -183,7 +184,7 @@ export const parseStore = (raw: string | null): BankStore | null => {
         viewer: parsed.viewer as UserInfo,
         users: parsed.users as BankStore["users"],
         transactions: parsed.transactions as BankStore["transactions"],
-        vouched: parsed.vouched as number[],
+        vouches: parsed.vouches as BankStore["vouches"],
       };
     }
   } catch {
@@ -194,6 +195,28 @@ export const parseStore = (raw: string | null): BankStore | null => {
 
 const byId = <T extends { id: number }>(rows: T[]): Record<string, T> =>
   Object.fromEntries(rows.map((row) => [row.id, row]));
+
+/**
+ * `vouches` with `vouch` added, unless held already: a row changed after
+ * the server read its version comes twice
+ */
+const addVouch = (
+  vouches: BankStore["vouches"],
+  { transaction_id, voucher_user_id }: SyncedVouch,
+): BankStore["vouches"] => {
+  const vouchers = vouches[transaction_id] ?? [];
+  return vouchers.includes(voucher_user_id) ? vouches : {
+    ...vouches,
+    [transaction_id]: [...vouchers, voucher_user_id],
+  };
+};
+
+/** Whether user `userId` vouched for transaction `transactionId` */
+export const hasVouched = (
+  store: BankStore,
+  transactionId: number,
+  userId: number,
+): boolean => store.vouches[transactionId]?.includes(userId) ?? false;
 
 /**
  * `store` with the sync answer `payload` applied at `now` (epoch ms): a
@@ -214,7 +237,7 @@ export const mergeSync = (
     viewer: payload.viewer,
     users: { ...base?.users, ...byId(payload.users) },
     transactions: { ...base?.transactions, ...byId(payload.transactions) },
-    vouched: [...new Set([...base?.vouched ?? [], ...payload.vouched])],
+    vouches: payload.vouches.reduce(addVouch, base?.vouches ?? {}),
   };
 };
 
@@ -281,9 +304,12 @@ export const applyTransactionChange = (
       transactions: held
         ? { ...store.transactions, [state.id]: { ...held, ...state } }
         : store.transactions,
-      vouched: vouched && !store.vouched.includes(state.id)
-        ? [...store.vouched, state.id]
-        : store.vouched,
+      vouches: vouched
+        ? addVouch(store.vouches, {
+          transaction_id: state.id,
+          voucher_user_id: store.viewer.userId,
+        })
+        : store.vouches,
     },
     balances,
   );
@@ -296,7 +322,7 @@ export const applyTransactionChange = (
 export const isDrifted = (store: BankStore, counts: SyncCounts): boolean =>
   Object.keys(store.users).length !== counts.users ||
   Object.keys(store.transactions).length !== counts.transactions ||
-  store.vouched.length !== counts.vouched;
+  Object.values(store.vouches).flat().length !== counts.vouches;
 
 /** Every user, richest first, ties in order of joining (by id) */
 export const leaderboard = (store: BankStore): UiUser[] =>
@@ -397,11 +423,10 @@ export const toHistoryCard = (
 ): HistoryCard => {
   const { userId, roles } = store.viewer;
   const direction = getTransactionDirection(transaction, profileUserId);
-  const isParty = transaction.recipient_user_id === userId ||
-    transaction.created_by_user_id === userId ||
-    transaction.sender_user_id === userId;
-  const mayVouch = isSelfPenalty(transaction, userId) ||
-    (hasRole(roles, "vouch_mt") && !isParty);
+  const mayVouch = mayVouchFor(transaction, {
+    userId,
+    hasVouchRole: hasRole(roles, "vouch_mt"),
+  });
   return {
     transaction,
     direction,
@@ -413,7 +438,7 @@ export const toHistoryCard = (
     ),
     status: toCardStatus(transaction, {
       mayVouch,
-      vouched: store.vouched.includes(transaction.id),
+      vouched: hasVouched(store, transaction.id, userId),
     }),
     canRevoke: hasRole(roles, "revoke_transaction") &&
       transaction.status !== "revoked",

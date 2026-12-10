@@ -143,10 +143,12 @@ const syncBody = async (
 };
 
 /** The ids of the rows a sync answer holds, per kind */
-const ids = ({ users, transactions, vouched }: SyncPayload) => ({
+const ids = ({ users, transactions, vouches }: SyncPayload) => ({
   users: users.map(({ id }) => id),
   transactions: transactions.map(({ id }) => id),
-  vouched,
+  vouches: vouches.map((
+    { transaction_id, voucher_user_id },
+  ) => [transaction_id, voucher_user_id]),
 });
 
 /**
@@ -237,9 +239,9 @@ Deno.test("sync: from nothing, the full state as of the version read", async () 
   assertEquals(ids(body), {
     users: SEEDED_USERS,
     transactions: SEEDED_TRANSACTIONS,
-    vouched: [],
+    vouches: [],
   });
-  assertEquals(body.counts, { users: 6, transactions: 3, vouched: 0 });
+  assertEquals(body.counts, { users: 6, transactions: 3, vouches: 0 });
   assertEquals(body.events, []);
 });
 
@@ -273,7 +275,15 @@ Deno.test("sync: others' private fields and client keys are never sent", async (
   assertEquals(
     body.users.map((user) => Object.keys(user).sort()),
     body.users.map(
-      () => ["banned", "first_name", "gravatarId", "id", "last_name", "mps"],
+      () => [
+        "banned",
+        "first_name",
+        "gravatarId",
+        "id",
+        "last_name",
+        "mayVouch",
+        "mps",
+      ],
     ),
   );
   for (
@@ -324,13 +334,13 @@ Deno.test("sync: a transfer brings its transaction and both balances", async () 
   assertEquals(ids(body), {
     users: [SAMUEL.userId, SELINA.userId],
     transactions: [id],
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.users.map(({ mps }) => mps), [940, 70]);
-  assertEquals(body.counts, { users: 6, transactions: 4, vouched: 0 });
+  assertEquals(body.counts, { users: 6, transactions: 4, vouches: 0 });
 });
 
-Deno.test("sync: a pending mint brings it, and its creator's vouch to the creator only", async () => {
+Deno.test("sync: a pending mint brings it, and its creator's vouch, to everyone", async () => {
   using _time = new FakeTime(NOW);
   const { env } = setup();
   const adminsBefore = await syncBody(env, ADMIN);
@@ -342,10 +352,14 @@ Deno.test("sync: a pending mint brings it, and its creator's vouch to the creato
     since: samuelsBefore.cursor,
   });
 
-  assertEquals(ids(admins), { users: [], transactions: [id], vouched: [id] });
-  assertEquals(admins.counts.vouched, 1);
-  assertEquals(ids(samuels), { users: [], transactions: [id], vouched: [] });
-  assertEquals(samuels.counts.vouched, 0);
+  for (const body of [admins, samuels]) {
+    assertEquals(ids(body), {
+      users: [],
+      transactions: [id],
+      vouches: [[id, ADMIN.userId]],
+    });
+    assertEquals(body.counts.vouches, 1);
+  }
   assertEquals(
     [admins.transactions[0].status, admins.transactions[0].vouch_count],
     ["pending", 1],
@@ -361,7 +375,11 @@ Deno.test("sync: a vouch short of the threshold brings the transaction and the v
   await actOn("vouch", env, SAMUEL, id);
   const body = await syncBody(env, SAMUEL, { since: cursor });
 
-  assertEquals(ids(body), { users: [], transactions: [id], vouched: [id] });
+  assertEquals(ids(body), {
+    users: [],
+    transactions: [id],
+    vouches: [[id, SAMUEL.userId]],
+  });
   assertEquals(
     [body.transactions[0].status, body.transactions[0].vouch_count],
     ["pending", 2],
@@ -378,11 +396,11 @@ Deno.test("sync: the vouch that activates a mint brings it and the recipient's b
   await actOn("vouch", env, ALINA, id);
   const body = await syncBody(env, SAMUEL, { since: cursor });
 
-  // Alina's vouch is hers: Samuel only learns the count
+  // Who vouched is no secret: Samuel learns Alina's vouch too
   assertEquals(ids(body), {
     users: [SELINA.userId],
     transactions: [id],
-    vouched: [],
+    vouches: [[id, ALINA.userId]],
   });
   assertEquals(
     [body.transactions[0].status, body.transactions[0].vouch_count],
@@ -405,7 +423,7 @@ Deno.test("sync: a revocation brings the transaction and the balance it undoes",
   assertEquals(ids(body), {
     users: [SELINA.userId],
     transactions: [id],
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.transactions[0].status, "revoked");
   assertEquals(body.transactions[0].revoked_by_user_id, ADMIN.userId);
@@ -428,7 +446,7 @@ Deno.test("sync: a ban brings the banned user, marked so", async () => {
   assertEquals(ids(body), {
     users: [ALINA.userId],
     transactions: [],
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.users[0].banned, true);
 });
@@ -445,7 +463,7 @@ Deno.test("sync: a name change brings the renamed user", async () => {
   assertEquals(ids(body), {
     users: [SELINA.userId],
     transactions: [],
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.users[0].first_name, "Lina");
 });
@@ -470,7 +488,7 @@ Deno.test("sync: the request that extends the streak brings it, then the state i
   assertEquals(ids(body), {
     users: [SAMUEL.userId],
     transactions: [],
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.viewer.streak_days, 2);
   assertEquals(body.events, []);
@@ -511,7 +529,7 @@ Deno.test("sync: a cursor of another epoch or a malformed one gets everything", 
     assertEquals(ids(body), {
       users: SEEDED_USERS,
       transactions: SEEDED_TRANSACTIONS,
-      vouched: [],
+      vouches: [],
     }, since);
   }
 });
@@ -562,7 +580,7 @@ Deno.test("sync: a cursor ahead of the server gets everything, and the server's 
   assertEquals(ids(body), {
     users: SEEDED_USERS,
     transactions: SEEDED_TRANSACTIONS,
-    vouched: [],
+    vouches: [],
   });
   assertEquals(body.cursor, formatCursor(viewerOf(SAMUEL), version));
 });
@@ -632,11 +650,16 @@ Deno.test("sync: an answer is one snapshot: whatever it names, it holds, as coun
   ]).filter((id): id is number => id !== null && id !== BANK_USER_ID);
   assertEquals(named.filter((id) => !userIds.has(id)), []);
   const transactionIds = new Set(ids(body).transactions);
-  assertEquals(body.vouched.filter((id) => !transactionIds.has(id)), []);
+  assertEquals(
+    body.vouches.filter(({ transaction_id, voucher_user_id }) =>
+      !transactionIds.has(transaction_id) || !userIds.has(voucher_user_id)
+    ),
+    [],
+  );
   assertEquals(body.counts, {
     users: body.users.length,
     transactions: body.transactions.length,
-    vouched: body.vouched.length,
+    vouches: body.vouches.length,
   });
 });
 
@@ -648,7 +671,7 @@ Deno.test("sync: merging every answer by id holds exactly the rows counted", asy
   const held = {
     users: new Set(ids(first).users),
     transactions: new Set(ids(first).transactions),
-    vouched: new Set(first.vouched),
+    vouches: new Set(ids(first).vouches.map((vouch) => vouch.join())),
   };
 
   const id = await pendingMint(env);
@@ -661,14 +684,15 @@ Deno.test("sync: merging every answer by id holds exactly the rows counted", asy
   const update = await syncBody(env, SAMUEL, { since: first.cursor });
   ids(update).users.forEach((userId) => held.users.add(userId));
   ids(update).transactions.forEach((txId) => held.transactions.add(txId));
-  update.vouched.forEach((txId) => held.vouched.add(txId));
+  ids(update).vouches.forEach((vouch) => held.vouches.add(vouch.join()));
 
   assertEquals(update.counts, {
     users: held.users.size,
     transactions: held.transactions.size,
-    vouched: held.vouched.size,
+    vouches: held.vouches.size,
   });
-  assertEquals(update.counts, { users: 6, transactions: 5, vouched: 1 });
+  // The pending mint's creator's vouch, and Samuel's
+  assertEquals(update.counts, { users: 6, transactions: 5, vouches: 2 });
 });
 
 Deno.test("sync: a banned viewer is answered 403 { banned: true }", async () => {

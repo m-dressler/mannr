@@ -62,6 +62,7 @@ const user = (
   mps,
   gravatarId: `g${id}`,
   banned: false,
+  mayVouch: true,
   ...overrides,
 });
 
@@ -92,8 +93,8 @@ const payload = (overrides: Partial<SyncPayload> = {}): SyncPayload => ({
   viewer: VIEWER,
   users: [],
   transactions: [],
-  vouched: [],
-  counts: { users: 0, transactions: 0, vouched: 0 },
+  vouches: [],
+  counts: { users: 0, transactions: 0, vouches: 0 },
   events: [],
   ...overrides,
 });
@@ -108,7 +109,7 @@ const store = (overrides: Partial<BankStore> = {}): BankStore => ({
   viewer: VIEWER,
   users: {},
   transactions: {},
-  vouched: [],
+  vouches: {},
   ...overrides,
 });
 
@@ -166,6 +167,8 @@ Deno.test("parseStore: reads back a stored copy", () => {
 
 Deno.test("parseStore: nothing, junk or a partial copy is no copy", () => {
   const { cursor: _, ...withoutCursor } = store();
+  // Before every member's vouches synced, a copy held the viewer's alone
+  const { vouches: __, ...ownVouchesOnly } = store();
   for (
     const raw of [
       null,
@@ -174,7 +177,8 @@ Deno.test("parseStore: nothing, junk or a partial copy is no copy", () => {
       "null",
       "[]",
       JSON.stringify(withoutCursor),
-      JSON.stringify({ ...store(), vouched: {} }),
+      JSON.stringify({ ...store(), vouches: [] }),
+      JSON.stringify({ ...ownVouchesOnly, vouched: [7] }),
       JSON.stringify({ ...store(), users: null }),
       JSON.stringify({ ...store(), viewer: null }),
     ]
@@ -187,7 +191,7 @@ Deno.test("mergeSync: a full answer replaces the copy", () => {
   const old = store({
     users: byId([user(3, "Selina", 10), user(9, "Gone", 1)]),
     transactions: byId([transaction(7)]),
-    vouched: [7],
+    vouches: { 7: [2] },
   });
 
   const merged = mergeSync(
@@ -196,7 +200,7 @@ Deno.test("mergeSync: a full answer replaces the copy", () => {
       cursor: "1.2.0.12",
       users: [user(3, "Selina", 20)],
       transactions: [transaction(8)],
-      vouched: [8],
+      vouches: [{ transaction_id: 8, voucher_user_id: 3 }],
     }),
     VIEWER_KEY,
     NOW + 1,
@@ -209,7 +213,7 @@ Deno.test("mergeSync: a full answer replaces the copy", () => {
     viewer: VIEWER,
     users: byId([user(3, "Selina", 20)]),
     transactions: byId([transaction(8)]),
-    vouched: [8],
+    vouches: { 8: [3] },
   });
 });
 
@@ -217,7 +221,7 @@ Deno.test("mergeSync: a partial answer merges its rows in by id", () => {
   const old = store({
     users: byId([user(3, "Selina", 10), user(4, "Alina", 5)]),
     transactions: byId([transaction(7), transaction(8)]),
-    vouched: [7],
+    vouches: { 7: [2] },
   });
   const viewer = { ...VIEWER, mps: 90 };
 
@@ -229,7 +233,10 @@ Deno.test("mergeSync: a partial answer merges its rows in by id", () => {
       viewer,
       users: [user(3, "Lina", 10)],
       transactions: [transaction(8, { status: "revoked" }), transaction(9)],
-      vouched: [9],
+      vouches: [
+        { transaction_id: 9, voucher_user_id: 2 },
+        { transaction_id: 7, voucher_user_id: 3 },
+      ],
     }),
     VIEWER_KEY,
     NOW + 1,
@@ -246,20 +253,23 @@ Deno.test("mergeSync: a partial answer merges its rows in by id", () => {
       transaction(8, { status: "revoked" }),
       transaction(9),
     ]),
-    vouched: [7, 9],
+    vouches: { 7: [2, 3], 9: [2] },
   });
 });
 
 Deno.test("mergeSync: a vouch sent again is held once", () => {
   // A row changed after the server read its version comes twice
   const merged = mergeSync(
-    store({ vouched: [7] }),
-    payload({ full: false, vouched: [7] }),
+    store({ vouches: { 7: [2] } }),
+    payload({
+      full: false,
+      vouches: [{ transaction_id: 7, voucher_user_id: 2 }],
+    }),
     VIEWER_KEY,
     NOW,
   );
 
-  assertEquals(merged.vouched, [7]);
+  assertEquals(merged.vouches, { 7: [2] });
 });
 
 Deno.test("mergeSync: a partial answer without a copy is merged into an empty one", () => {
@@ -277,23 +287,23 @@ Deno.test("isDrifted: a copy holding what the server counts is in sync", () => {
   const held = store({
     users: byId([user(3, "Selina", 10)]),
     transactions: byId([transaction(7), transaction(8)]),
-    vouched: [7],
+    vouches: { 7: [2, 3] },
   });
 
   assertEquals(
-    isDrifted(held, { users: 1, transactions: 2, vouched: 1 }),
+    isDrifted(held, { users: 1, transactions: 2, vouches: 2 }),
     false,
   );
   assertEquals(
-    isDrifted(held, { users: 2, transactions: 2, vouched: 1 }),
+    isDrifted(held, { users: 2, transactions: 2, vouches: 2 }),
     true,
   );
   assertEquals(
-    isDrifted(held, { users: 1, transactions: 3, vouched: 1 }),
+    isDrifted(held, { users: 1, transactions: 3, vouches: 2 }),
     true,
   );
   assertEquals(
-    isDrifted(held, { users: 1, transactions: 2, vouched: 0 }),
+    isDrifted(held, { users: 1, transactions: 2, vouches: 1 }),
     true,
   );
 });
@@ -458,7 +468,8 @@ Deno.test("toHistoryCard: a voucher may vouch for others' pending transactions, 
     required: 2,
   });
   assertEquals(
-    toHistoryCard(store({ users: USERS, vouched: [1] }), pending, 3).status,
+    toHistoryCard(store({ users: USERS, vouches: { 1: [2] } }), pending, 3)
+      .status,
     { kind: "vouched", vouches: 1, required: 2 },
   );
 });
@@ -579,7 +590,7 @@ Deno.test("applyTransactionChange: updates the transaction's state and balances"
     transaction(1, { status: "active", vouch_count: 2 }),
   );
   assertEquals(applied.users[3].mps, 20);
-  assertEquals(applied.vouched, [1]);
+  assertEquals(applied.vouches, { 1: [2] });
   assertEquals(
     toHistoryCard(applied, applied.transactions[1], 3).status,
     { kind: "active" },
@@ -600,7 +611,7 @@ Deno.test("applyTransactionChange: a revocation adds no vouch", () => {
   }, { vouched: false });
 
   assertEquals(applied.transactions[1].status, "revoked");
-  assertEquals(applied.vouched, []);
+  assertEquals(applied.vouches, {});
 });
 
 Deno.test("applyTransactionChange: a transaction the copy lacks waits for the sync", () => {
@@ -618,7 +629,7 @@ Deno.test("applyTransactionChange: a transaction the copy lacks waits for the sy
 
   assertEquals(applied.transactions, {});
   assertEquals(applied.users, {});
-  assertEquals(applied.vouched, [1]);
+  assertEquals(applied.vouches, { 1: [2] });
 });
 
 Deno.test("retryDelay: backs off from 2 s to a 30 s cap", () => {

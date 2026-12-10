@@ -17,6 +17,7 @@ import {
   toCountsSql,
   toSnapshotSql,
   toSyncPayload,
+  VOUCH_COLUMNS,
 } from "./payload.ts";
 
 /** Seeded users (see `lib/d1/users.sql`) */
@@ -29,13 +30,13 @@ const VIEWER = { userId: SAMUEL, sessionVersion: 0 };
 const rows = <T>(db: DatabaseSync, sql: string) => db.prepare(sql).all() as T[];
 
 /**
- * The columns each {@link SYNC_EPOCH} syncs per user and per transaction.
- * Changing them without bumping the epoch leaves every client merging
+ * The columns each {@link SYNC_EPOCH} syncs per user, transaction and
+ * vouch. Changing them without bumping the epoch leaves every client merging
  * changes into rows of the old shape: bump it, and add its columns here.
  */
 const SYNCED_COLUMNS_OF_EPOCH: Record<
   number,
-  { users: string; transactions: readonly string[] }
+  { users: string; transactions: readonly string[]; vouches: string }
 > = {
   1: {
     users: "id, first_name, last_name, mps, email, banned_at",
@@ -55,12 +56,38 @@ const SYNCED_COLUMNS_OF_EPOCH: Record<
       "revoke_reason",
       "vouch_count",
     ],
+    // The viewer's own vouches only
+    vouches: "transaction_id",
+  },
+  2: {
+    users: "id, first_name, last_name, mps, email, banned_at, roles",
+    transactions: [
+      "id",
+      "recipient_user_id",
+      "delta",
+      "reason",
+      "transaction_type",
+      "sender_user_id",
+      "created_by_user_id",
+      "created_at",
+      "status",
+      "required_vouches",
+      "revoked_by_user_id",
+      "revoked_at",
+      "revoke_reason",
+      "vouch_count",
+    ],
+    vouches: "transaction_id, voucher_user_id",
   },
 };
 
 Deno.test("SYNC_EPOCH: bumped whenever the synced columns change", () => {
   assertEquals(
-    { users: UI_USER_COLUMNS, transactions: TRANSACTION_COLUMNS },
+    {
+      users: UI_USER_COLUMNS,
+      transactions: TRANSACTION_COLUMNS,
+      vouches: VOUCH_COLUMNS,
+    },
     SYNCED_COLUMNS_OF_EPOCH[SYNC_EPOCH],
   );
 });
@@ -150,7 +177,7 @@ Deno.test("toChangedTransactionsSql: from 0, every transaction", () => {
   assertEquals(transactions.map((t) => t.id), [1, 2, 3]);
 });
 
-Deno.test("toChangedVouchesSql: only the viewer's vouches changed since", () => {
+Deno.test("toChangedVouchesSql: every member's vouches changed since, who for what", () => {
   const db = setupDb();
   const first = insertTransaction(db, SELINA);
   vouch(db, first, SAMUEL);
@@ -159,23 +186,25 @@ Deno.test("toChangedVouchesSql: only the viewer's vouches changed since", () => 
   vouch(db, second, SAMUEL);
   vouch(db, second, ADMIN);
 
-  assertEquals(rows(db, toChangedVouchesSql(SAMUEL, since)), [
-    { transaction_id: second },
+  assertEquals(rows(db, toChangedVouchesSql(since)), [
+    { transaction_id: second, voucher_user_id: SAMUEL },
+    { transaction_id: second, voucher_user_id: ADMIN },
   ]);
-  assertEquals(rows(db, toChangedVouchesSql(SAMUEL, 0)), [
-    { transaction_id: first },
-    { transaction_id: second },
+  assertEquals(rows(db, toChangedVouchesSql(0)), [
+    { transaction_id: first, voucher_user_id: SAMUEL },
+    { transaction_id: second, voucher_user_id: SAMUEL },
+    { transaction_id: second, voucher_user_id: ADMIN },
   ]);
 });
 
-Deno.test("toCountsSql: counts users but the Bank, transactions, own vouches", () => {
+Deno.test("toCountsSql: counts users but the Bank, transactions, every vouch", () => {
   const db = setupDb();
   const id = insertTransaction(db, SELINA);
   vouch(db, id, SAMUEL);
   vouch(db, id, ADMIN);
 
-  assertEquals(rows<SyncCounts>(db, toCountsSql(SAMUEL)), [
-    { users: 6, transactions: 4, vouched: 1 },
+  assertEquals(rows<SyncCounts>(db, toCountsSql()), [
+    { users: 6, transactions: 4, vouches: 2 },
   ]);
 });
 
@@ -183,8 +212,8 @@ Deno.test("the statements refuse to inline anything but safe non-negative intege
   // They go to SQL as literals, as the dev server's batch() drops parameters
   assertThrows(() => toChangedUsersSql(-1), RangeError);
   assertThrows(() => toChangedTransactionsSql(1.5), RangeError);
-  assertThrows(() => toChangedVouchesSql(NaN, 0), RangeError);
-  assertThrows(() => toCountsSql(2 ** 53), RangeError);
+  assertThrows(() => toChangedVouchesSql(NaN), RangeError);
+  assertThrows(() => toSnapshotSql(2 ** 53, 0), RangeError);
   assertThrows(() => toSnapshotSql(SAMUEL, -1), RangeError);
 });
 
@@ -232,13 +261,17 @@ Deno.test("toSyncPayload: a full snapshot is consistent: every row it names, it 
   ]).filter((id): id is number => id !== null && id !== BANK_USER_ID);
   assertEquals(named.filter((id) => !userIds.has(id)), []);
   const transactionIds = new Set(payload.transactions.map(({ id }) => id));
-  assert(payload.vouched.every((id) => transactionIds.has(id)));
+  assert(
+    payload.vouches.every(({ transaction_id, voucher_user_id }) =>
+      transactionIds.has(transaction_id) && userIds.has(voucher_user_id)
+    ),
+  );
   assertEquals(payload.counts, {
     users: payload.users.length,
     transactions: payload.transactions.length,
-    vouched: payload.vouched.length,
+    vouches: payload.vouches.length,
   });
-  assertEquals(payload.counts, { users: 7, transactions: 5, vouched: 2 });
+  assertEquals(payload.counts, { users: 7, transactions: 5, vouches: 2 });
 });
 
 Deno.test("toSyncPayload: users show only their public face", () => {
@@ -254,9 +287,33 @@ Deno.test("toSyncPayload: users show only their public face", () => {
   assertEquals(
     users.map((user) => Object.keys(user).sort()),
     users.map(
-      () => ["banned", "first_name", "gravatarId", "id", "last_name", "mps"],
+      () => [
+        "banned",
+        "first_name",
+        "gravatarId",
+        "id",
+        "last_name",
+        "mayVouch",
+        "mps",
+      ],
     ),
   );
+});
+
+Deno.test("toSyncPayload: users say whether they may vouch, never their roles", () => {
+  const db = setupDb();
+  db.prepare("UPDATE users SET roles = 3 WHERE id = ?").run(SELINA);
+
+  const { users } = toSyncPayload({
+    viewer: VIEWER,
+    since: 0,
+    rows: snapshot(db, SAMUEL, 0),
+    streakReward: 0,
+  });
+
+  const mayVouch = Object.fromEntries(users.map((u) => [u.id, u.mayVouch]));
+  assertEquals([mayVouch[SAMUEL], mayVouch[SELINA]], [true, false]);
+  assert(users.every((user) => !("roles" in user)));
 });
 
 Deno.test("toSyncPayload: a streak payout becomes an event, none without", () => {

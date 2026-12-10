@@ -22,11 +22,12 @@ type User = {
 
 /**
  * A user as every member may see them: no email, roles, reserved balance or
- * session details. `gravatarId` stands in for the email.
+ * session details. `gravatarId` stands in for the email, and `mayVouch`
+ * (whether they hold the vouch role) is all their roles tell.
  */
 type UiUser =
   & Pick<User, "id" | "first_name" | "last_name" | "mps">
-  & { gravatarId: string; banned: boolean };
+  & { gravatarId: string; banned: boolean; mayVouch: boolean };
 
 type BankMetadata = {
   roles: {

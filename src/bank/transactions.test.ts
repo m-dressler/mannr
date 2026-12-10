@@ -466,6 +466,38 @@ Deno.test("create: a retry of a since-revoked transaction says so and creates no
   assertEquals(notifications, 0);
 });
 
+/** How many vouches transaction `id` holds */
+const vouchesOn = (db: ReturnType<typeof setup>["db"], id: number) =>
+  (db.prepare(
+    "SELECT COUNT(*) AS count FROM transaction_vouches WHERE transaction_id = ?",
+  ).get(id) as { count: number }).count;
+
+Deno.test("vouch: refused to the parties of the transaction, recording nothing", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  const before = vouchesOn(db, id);
+
+  for (const party of [ADMIN, SELINA]) {
+    const { response } = await postOn(vouch, "vouch", env, party, id);
+    assertEquals(response.status, 403, party.email);
+  }
+  assertEquals(vouchesOn(db, id), before);
+});
+
+Deno.test("vouch: refused without the vouch role, recording nothing", async () => {
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  const { id } = await pendingMint(env);
+  const before = vouchesOn(db, id);
+
+  const withoutRole = { ...SAMUEL, roles: 0b11 };
+  const { response } = await postOn(vouch, "vouch", env, withoutRole, id);
+
+  assertEquals(response.status, 403);
+  assertEquals(vouchesOn(db, id), before);
+});
+
 Deno.test("vouch: answers with the transaction's fresh state and balances", async () => {
   using _time = new FakeTime(NOW);
   const { db, env } = setup();

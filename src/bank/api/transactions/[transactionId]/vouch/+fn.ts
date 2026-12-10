@@ -1,5 +1,6 @@
 import { hasRole } from "@lib/common/roles.ts";
 import { isSelfPenalty } from "@lib/common/selfPenalty.ts";
+import { mayVouchFor } from "@lib/common/vouch.ts";
 import { wroteOneRow } from "@lib/server/d1.ts";
 import { toActivationStatements } from "@lib/server/transaction/activate.ts";
 import { notifyTransactionEvent } from "@lib/server/transaction/notifications.ts";
@@ -42,31 +43,18 @@ export const onRequestPost: PagesFunction<Env, "transactionId", BankData> =
       }, { status: 400 });
     }
 
+    const voucher = {
+      userId: voucherUserId,
+      hasVouchRole: hasRole(ctx.data.token.roles, "vouch_mt"),
+    };
+    if (!mayVouchFor(transaction, voucher)) {
+      return Response.json({
+        message: "You may not vouch for this transaction",
+      }, { status: 403 });
+    }
+
     // The loser of a negative mint may always accept it, and that alone approves it
     const selfPenalty = isSelfPenalty(transaction, voucherUserId);
-
-    if (!selfPenalty) {
-      // Check if user has vouch_mt role (role 2)
-      if (!hasRole(ctx.data.token.roles, "vouch_mt")) {
-        return Response.json({
-          message: "Insufficient permissions to vouch for transactions",
-        }, { status: 403 });
-      }
-
-      // Cannot vouch for own transactions
-      if (transaction.created_by_user_id === voucherUserId) {
-        return Response.json({
-          message: "Cannot vouch for your own transactions",
-        }, { status: 400 });
-      }
-
-      // Cannot vouch if you're the recipient
-      if (transaction.recipient_user_id === voucherUserId) {
-        return Response.json({
-          message: "Cannot vouch for transactions you are receiving",
-        }, { status: 400 });
-      }
-    }
 
     // Insert vouch (will fail with UNIQUE constraint if already vouched)
     const vouchResult = await vouchTransaction(
