@@ -142,6 +142,7 @@
           <button
             class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium transition-colors"
             data-slot="btn-revoke"
+            data-dialog="revoke-transaction-modal"
             data-needs-network
           >
             Revoke
@@ -364,6 +365,38 @@
           class="py-1"
           data-needs-network
         >
+          {revoke}
+        </button>
+      </footer>
+    </form>
+  </dialog>
+  <!-- The revocation of one history card; its revoke button points the
+       form at that transaction (index.ts) -->
+  <dialog class="modal" closedby="any" id="revoke-transaction-modal">
+    <form method="post" id="revoke-transaction-form" enhance>
+      <header>
+        <h4>{revoke_transaction}</h4>
+      </header>
+      <main>
+        <input
+          name="reason"
+          type="text"
+          placeholder="{revoke_transaction_reason}"
+          class="h-10 w-full"
+        >
+        <p class="mt-3 text-sm text-yellow-500" data-offline-hint hidden>
+          {offline.hint}
+        </p>
+      </main>
+      <footer>
+        <button
+          type="button"
+          data-type="cancel-btn"
+          class="py-1 bg-gray-600 hover:bg-gray-700"
+        >
+          {cancel}
+        </button>
+        <button type="submit" class="py-1" data-needs-network>
           {revoke}
         </button>
       </footer>

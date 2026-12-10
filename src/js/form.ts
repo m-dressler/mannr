@@ -3,6 +3,9 @@
  *
  * To handle returning data, add a `form-response` event listener on the form in question.
  *
+ * A request that gets no JSON answer (offline, or an error page in between)
+ * shows the `generic` error toast; an answer brings its own via `X-Toast`.
+ *
  * An enhanced form is `aria-busy` while its request is under way, which
  * also keeps the page from reloading onto a new build meanwhile
  * (`lib/client/serviceWorker.ts`).
@@ -40,9 +43,6 @@ document.addEventListener("submit", async (event) => {
     });
     // Panic for non-json content
     if (!response.headers.get("content-type")?.includes("application/json")) {
-      alert(
-        "Form cannot be progressively enhanced as it return non-JSON data",
-      );
       throw new Error("Form submission returned non-JSON data", {
         cause: response,
       });
@@ -58,6 +58,7 @@ document.addEventListener("submit", async (event) => {
     form.dispatchEvent(new CustomEvent("form-response", { detail }));
   } catch (error) {
     console.error("Error submitting form:", error);
+    dispatchEvent(new CustomEvent("toast", { detail: "generic" }));
     const detail = { success: false, data: null };
     form.dispatchEvent(new CustomEvent("form-response", { detail }));
   } finally {

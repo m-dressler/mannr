@@ -225,6 +225,10 @@ onDomReady(() => {
     });
   };
 
+  /** Shows the toast named `name` (src/js/toast.ts) */
+  const toast = (name: string) =>
+    dispatchEvent(new CustomEvent("toast", { detail: name }));
+
   /** Handle vouch button click */
   const handleVouch = async (transactionId: number): Promise<void> => {
     try {
@@ -240,45 +244,53 @@ onDomReady(() => {
         );
         sync();
       } else {
-        const error = await response.json<{ message?: string }>();
-        console.error(error);
-        alert(error.message || "Failed to vouch for transaction");
+        console.error(await response.json<{ message?: string }>());
+        toast("vouch_failed");
       }
     } catch (error) {
       console.error("Vouch error:", error);
-      alert("Failed to vouch for transaction");
+      toast("vouch_failed");
     }
   };
 
-  /** Handle revoke button click */
-  const handleRevoke = async (transactionId: number): Promise<void> => {
-    const reason = prompt("Reason for revocation (optional):");
-    if (reason === null) return; // User cancelled
+  /**
+   * The sheet asking for a revocation's optional reason. A card's revoke
+   * button opens it (src/js/dialog.ts) after pointing its form at the card's
+   * transaction; the form posts itself (src/js/form.ts)
+   */
+  const revokeDialog = document.querySelector<HTMLDialogElement>(
+    "#revoke-transaction-modal",
+  )!;
+  const revokeForm = document.querySelector<HTMLFormElement>(
+    "#revoke-transaction-form",
+  )!;
+  revokeDialog.querySelector("[data-type=cancel-btn]")!
+    .addEventListener("click", () => revokeDialog.close());
 
-    try {
-      const formData = new FormData();
-      if (reason) formData.append("reason", reason);
+  /** Readies the revoke sheet for transaction `transactionId` */
+  const prepareRevoke = (transactionId: number) => {
+    revokeForm.reset();
+    revokeForm.action = `/bank/api/transactions/${transactionId}/revoke`;
+  };
 
-      const response = await fetch(
-        `/bank/api/transactions/${transactionId}/revoke`,
-        { method: "POST", body: formData },
+  revokeForm.addEventListener("form-response", (e) => {
+    if (!(e instanceof CustomEvent)) return;
+    const { success, data } = e.detail as {
+      success: boolean;
+      data: TransactionChange | { message?: string } | null;
+    };
+    if (success && data && "transaction" in data) {
+      revokeDialog.close();
+      update((store) =>
+        applyTransactionChange(store, data, { vouched: false })
       );
-
-      if (response.ok) {
-        const change = await response.json<TransactionChange>();
-        update((store) =>
-          applyTransactionChange(store, change, { vouched: false })
-        );
-        sync();
-      } else {
-        const error = await response.json<{ message?: string }>();
-        alert(error.message || "Failed to revoke transaction");
-      }
-    } catch (error) {
-      console.error("Revoke error:", error);
-      alert("Failed to revoke transaction");
+      sync();
+    } else if (data) {
+      // An answer without one means the request failed: form.ts toasted
+      console.error(data);
+      toast("revoke_failed");
     }
-  };
+  });
 
   /**
    * The transactions a card button's request is under way for. Kept by id,
@@ -322,8 +334,9 @@ onDomReady(() => {
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
       if (id) whileBusy(id, target, () => handleVouch(id));
     } else if (buttonType === "btn-revoke") {
+      // Opening the sheet is src/js/dialog.ts's, further up the tree
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
-      if (id) whileBusy(id, target, () => handleRevoke(id));
+      if (id) prepareRevoke(id);
     }
   });
 

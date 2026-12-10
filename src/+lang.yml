@@ -40,6 +40,8 @@ en:
     home: Return Home
 
   streak_reward_toast: 🔥 Login streak bonus! The Bank rewards your relentless devotion.
+  # Shown by any page whose request got no answer it could read (src/js/form.ts)
+  generic_error_toast: An error occurred. Please try again.
 
   footer:
     # See https://news.ycombinator.com/item?id=34880663 for why the year can be static at build time

@@ -9,6 +9,9 @@ en:
   available_balance: Available balance
   revoke_mps: Revoke Masculinity Points
   revoke_mps_from: Revoke Masculinity Points from {name}
+  revoke_transaction: Revoke this transaction?
+  revoke_transaction_reason: Reason (optional)
+  cancel: Cancel
   transaction_history: Transaction History
   received: Received
   sent: Sent
@@ -26,8 +29,6 @@ en:
     user_banned: User banned
     user_unbanned: User unbanned
     errors:
-      - name: generic
-        message: An error occurred. Please try again.
       - name: user_not_found
         message: User not found.
       - name: recipient_banned
@@ -58,3 +59,7 @@ en:
         message: Couldn't ban that user. Please try again.
       - name: unban_failed
         message: Couldn't unban that user. Please try again.
+      - name: vouch_failed
+        message: Couldn't vouch for that transaction. Please try again.
+      - name: revoke_failed
+        message: Couldn't revoke that transaction. Please try again.
