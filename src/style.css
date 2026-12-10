@@ -59,6 +59,10 @@
   body[data-section="bank"] > main {
     padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
   }
+  /* Room below the history for the user page's fixed send/revoke bar */
+  body[data-section="bank"] > main:has(#mps-actions:not([hidden])) {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
   main h1 {
     @apply text-3xl font-bold mb-4;
   }

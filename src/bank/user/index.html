@@ -33,23 +33,21 @@
   <a href="/bank">{leaderboard}</a>
 </div>
 <div id="profile" class="contents" hidden>
-<img
-  id="profile-picture"
-  src="https://www.gravatar.com/avatar/?d=mp"
-  alt=""
-  class="w-24 h-24 rounded-full mb-4 border-main border-2"
-/>
-<h1 id="name" class="mb-0"></h1>
-<p id="mps-balance" class="text-gray-500 mb-2">
-  <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps></span>
-</p>
-<div id="mps-actions" class="grid gap-4 mb-8 grid-cols-2 w-30">
-  <button title="{send_mps}" data-dialog="send-mps-modal" class="p-2">
-    <img src="@lib/client/icons/mps-send.svg" inline class="w-full h-full">
-  </button>
-  <button title="{revoke_mps}" data-dialog="revoke-mps-modal" class="p-2">
-    <img src="@lib/client/icons/mps-revoke.svg" inline class="w-full h-full">
-  </button>
+<!-- Who the owner is, in one row lined up with the history below: picture
+     left, name and balance beside it -->
+<div class="flex items-center gap-4 w-full max-w-2xl mb-8">
+  <img
+    id="profile-picture"
+    src="https://www.gravatar.com/avatar/?d=mp"
+    alt=""
+    class="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full border-main border-2"
+  />
+  <div class="min-w-0">
+    <h1 id="name" class="mb-0 break-words"></h1>
+    <p id="mps-balance" class="text-gray-500">
+      <abbr class="mps" title="{mps_name}">MP</abbr><span data-mps></span>
+    </p>
+  </div>
 </div>
 
 <div
@@ -153,6 +151,33 @@
     </template>
   </ul>
 </section>
+
+<!-- Send/revoke, always within reach: a bar along the bottom edge on
+     phones, where thumbs are; a floating pill on wider screens. main makes
+     room for it (src/style.css) -->
+<div
+  id="mps-actions"
+  class="fixed z-10 inset-x-0 bottom-0 flex gap-3 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-background-light/90 backdrop-blur border-t border-main/10 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:bottom-6 sm:gap-1.5 sm:p-1.5 sm:rounded-full sm:border sm:shadow-lg sm:shadow-black/50"
+>
+  <button
+    type="button"
+    title="{send_mps}"
+    data-dialog="send-mps-modal"
+    class="flex-1 inline-flex items-center justify-center gap-2 h-12 font-semibold sm:flex-none sm:h-10 sm:px-5 sm:rounded-full"
+  >
+    <img src="@lib/client/icons/mps-send.svg" inline class="w-5 h-5 shrink-0">
+    {send}
+  </button>
+  <button
+    type="button"
+    title="{revoke_mps}"
+    data-dialog="revoke-mps-modal"
+    class="flex-1 inline-flex items-center justify-center gap-2 h-12 font-semibold bg-main/10 hover:bg-main/20 sm:flex-none sm:h-10 sm:px-5 sm:rounded-full"
+  >
+    <img src="@lib/client/icons/mps-revoke.svg" inline class="w-5 h-5 shrink-0">
+    {revoke}
+  </button>
+</div>
 </div>
 
 <slot name="modals">

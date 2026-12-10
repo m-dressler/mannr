@@ -1,4 +1,5 @@
 en:
+  send: Send
   send_mps: Send Masculinity Points
   send_mps_to: Send Masculinity Points to {name}
   transfer: Transfer
