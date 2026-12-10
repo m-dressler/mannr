@@ -18,6 +18,56 @@
   animation: fade 0.25s ease both;
 }
 
+/*
+ * Page to page with a direction (src/js/pageTransition.ts), as native apps
+ * push and pop screens: going deeper, the new page slides in from the right
+ * over the old, which drifts left and dims; going back, the old slides away
+ * to the right, uncovering the one beneath. The header stays put, and named
+ * parts, like a user's avatar, still glide between their places.
+ */
+@keyframes push-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes push-under {
+  to {
+    translate: -30% 0;
+    opacity: 0.5;
+  }
+}
+@keyframes pop-out {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes pop-under {
+  from {
+    translate: -30% 0;
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(forward) {
+    &::view-transition-old(root) {
+      animation: push-under 0.35s ease both;
+    }
+    &::view-transition-new(root) {
+      animation: push-in 0.35s ease both;
+    }
+  }
+  html:active-view-transition-type(back) {
+    &::view-transition-old(root) {
+      animation: pop-out 0.35s ease both;
+      /* Above the page it uncovers */
+      z-index: 1;
+    }
+    &::view-transition-new(root) {
+      animation: pop-under 0.35s ease both;
+    }
+  }
+}
+
 /* Asked for less motion: what changes still cross-fades, nothing travels */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*) {
@@ -409,7 +459,6 @@
       translate: 0 0;
     }
   }
-
 
   /* A history card's status, shown only when out of the ordinary */
   /* A history card's status, shown only when out of the ordinary */

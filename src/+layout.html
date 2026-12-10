@@ -12,6 +12,9 @@
     <link rel="shortcut icon" href="/logo.svg" />
     <link rel="apple-touch-icon" href="/logos/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <!-- Which way a page-to-page transition goes; it must run before the
+         first frame, hence render-blocking (src/js/pageTransition.ts) -->
+    <script src="/js/pageTransition.ts" blocking="render"></script>
     <!-- The header's colour (--color-background-light), so browser and
          system bars continue it; manifest.json's theme_color matches -->
     <meta name="theme-color" content="#450e0e" />
