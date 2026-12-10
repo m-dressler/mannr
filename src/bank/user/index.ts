@@ -12,6 +12,7 @@ import {
 } from "@lib/common/bankStore.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
 import { toGravatarUrl } from "@lib/common/gravatar.ts";
+import { withViewTransition } from "@lib/client/viewTransition.ts";
 import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import { hasRole } from "@lib/common/roles.ts";
@@ -202,6 +203,8 @@ onDomReady(() => {
       );
 
     return toSlots({
+      // Each card glides to its new place when the history re-renders
+      card: { style: { viewTransitionName: `transaction-${transaction.id}` } },
       date: {
         textContent: formatWhen(
           new Date(transaction.created_at * 1000),
@@ -460,12 +463,19 @@ onDomReady(() => {
       e.preventDefault();
       direction = parseTransactionDirection(tab.dataset.direction ?? null);
       history.replaceState(history.state, "", tab.href);
-      markDirectionTab();
-      if (latest) render(latest);
+      // The current tab's pill slides over, the cards swap
+      withViewTransition(() => {
+        markDirectionTab();
+        if (latest) render(latest);
+      });
     })
   );
 
-  subscribe(render);
+  // A copy changing under a rendered page animates: cards slide aside for
+  // a new one, badges change in place. The first render just shows it
+  subscribe((store) =>
+    latest ? withViewTransition(() => render(store)) : render(store)
+  );
   // An unchanged copy isn't rendered again, yet may now prove the owner
   // missing. Until a sync succeeds, a missing owner shows nothing at all
   firstSync.then(() => {

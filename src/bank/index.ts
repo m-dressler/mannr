@@ -4,6 +4,7 @@ import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
 import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
 import { leaderboard, searchUsers } from "@lib/common/bankStore.ts";
 import { toGravatarUrl } from "@lib/common/gravatar.ts";
+import { withViewTransition } from "@lib/client/viewTransition.ts";
 import { HTMLTemplater, TemplateElementMapper } from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 
@@ -87,9 +88,14 @@ onDomReady(() => {
     }
   });
 
+  // A new copy animates once there's a ranking on screen: whoever moves
+  // up or down glides there by their named avatar, name and balance.
+  // Searching stays instant, keystroke by keystroke
   subscribe((store) => {
+    const hadRanking = ranked.length > 0;
     ranked = leaderboard(store);
-    render();
+    if (hadRanking) withViewTransition(render);
+    else render();
   });
 });
 

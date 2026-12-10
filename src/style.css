@@ -18,6 +18,13 @@
   animation: fade 0.25s ease both;
 }
 
+/* Asked for less motion: what changes still cross-fades, nothing travels */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation: none;
+  }
+}
+
 /* A bottom sheet rising into view (dialog.modal on phones) */
 @keyframes sheet-up {
   from {
