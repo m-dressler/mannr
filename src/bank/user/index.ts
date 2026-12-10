@@ -10,6 +10,7 @@ import {
   toHistoryCard,
   userHistory,
 } from "@lib/common/bankStore.ts";
+import { countUpValue } from "@lib/common/countUp.ts";
 import { formatWhen } from "@lib/common/formatWhen.ts";
 import { toGravatarUrl } from "@lib/common/gravatar.ts";
 import { withViewTransition } from "@lib/client/viewTransition.ts";
@@ -397,6 +398,40 @@ onDomReady(() => {
     (el) => ({ el, text: el.textContent ?? "" }),
   );
 
+  /** How long the balance takes to count to a new amount, in ms */
+  const COUNT_UP_MS = 600;
+  /** The balance on screen, mid-count too; `null` before the first render */
+  let shownMps: number | null = null;
+  /** The animation frame of a count under way, if any */
+  let countFrame = 0;
+
+  /**
+   * Shows `mps` as the owner's balance. A change after the first render
+   * counts there from the amount on screen, even mid-count, unless the
+   * viewer asked for less motion
+   */
+  const showBalance = (mps: number) => {
+    mpsAmountEl.dataset.mps = String(mps);
+    cancelAnimationFrame(countFrame);
+    const from = shownMps;
+    const show = (value: number) => {
+      shownMps = value;
+      mpsAmountEl.textContent = new Intl.NumberFormat().format(value);
+    };
+    if (
+      from === null || from === mps ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) return show(mps);
+
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = (now - start) / COUNT_UP_MS;
+      show(countUpValue({ from, to: mps, progress }));
+      if (progress < 1) countFrame = requestAnimationFrame(step);
+    };
+    countFrame = requestAnimationFrame(step);
+  };
+
   /** Shows `owner`, the profile owner: who they are and what they hold */
   const showOwner = (owner: UiUser) => {
     const avatarSrc = toGravatarUrl(owner.gravatarId);
@@ -404,8 +439,7 @@ onDomReady(() => {
     if (avatar.getAttribute("src") !== avatarSrc) avatar.src = avatarSrc;
     avatar.alt = `${owner.first_name} profile picture`;
     nameEl.textContent = owner.first_name;
-    mpsAmountEl.dataset.mps = String(owner.mps);
-    mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
+    showBalance(owner.mps);
     for (const { el, text } of ownerNamed) {
       el.textContent = text.replaceAll("[NAME]", owner.first_name);
     }
