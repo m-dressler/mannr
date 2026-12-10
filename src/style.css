@@ -340,6 +340,18 @@
       max-height: 85dvh;
     }
 
+    /* The header is the sheet's grip (src/js/dialog.ts): a handle on top
+       says so, and dragging it moves the sheet rather than the page */
+    dialog.modal header {
+      @apply relative pt-5;
+      touch-action: none;
+    }
+    dialog.modal header::before {
+      content: "";
+      @apply absolute top-2 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full
+        bg-main/30;
+    }
+
     /* The footer is every dialog's last part, so it carries the bar's colour
        down past the home indicator */
     dialog.modal footer {
