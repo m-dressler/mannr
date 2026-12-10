@@ -306,6 +306,29 @@ Deno.test("middleware: a fetch that pays a streak reward passes the reward on", 
   assertEquals(data.visit, { syncVersion: null, streakReward: 5 });
 });
 
+Deno.test("middleware: only a sync counts a streak visit", async () => {
+  // Only a sync can show its payout, and other requests race it on page load
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setStreakOfYesterday(db, 2);
+  const before = globalVersion(db);
+  const streakOf = () =>
+    db.prepare("SELECT streak_days, mps FROM users WHERE id = ?")
+      .get(SUBJECT.userId);
+  const unchanged = streakOf();
+
+  const { nextCalls, data } = await visit(
+    env,
+    await sessionToken(LIVE_VERSION),
+    VIEWER,
+    { path: "/bank/api/push" },
+  );
+
+  assertEquals(nextCalls, 1);
+  assertEquals(data.visit, { syncVersion: before, streakReward: 0 });
+  assertEquals(streakOf(), unchanged);
+});
+
 Deno.test("middleware: a navigation that pays a streak reward is answered, not redirected", async () => {
   // The payout reaches pages as a sync event
   using _time = new FakeTime(NOW);

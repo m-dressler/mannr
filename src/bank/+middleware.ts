@@ -107,18 +107,23 @@ export const onRequest: PagesFunction<Env> = async ({
 
   const now = Date.now();
   const streak = { days: live.streak_days, at: live.streak_at };
+  // Only a sync counts as a visit: it alone shows its payout, as an event,
+  // and every page load syncs. Writes, push setup and logging out don't
+  // count, nor would a request that beat the sync to it hide the payout
+  const isStreakVisit = url.pathname === "/bank/api/sync";
 
-  // A failed streak write must never lock anyone out of the bank. A payout
-  // reaches the viewer as an event of the sync it is answered with
-  const streakReward = await recordStreakVisit(
-    env.DB,
-    verifyResult.payload.userId,
-    streak,
-    now,
-  ).catch((error) => {
-    console.error("Couldn't record login streak", error);
-    return 0;
-  });
+  // A failed streak write must never lock anyone out of the bank
+  const streakReward = isStreakVisit
+    ? await recordStreakVisit(
+      env.DB,
+      verifyResult.payload.userId,
+      streak,
+      now,
+    ).catch((error) => {
+      console.error("Couldn't record login streak", error);
+      return 0;
+    })
+    : 0;
 
   // Pass the fresh roles (and JWT defaults) downstream, and the live session
   // version, which tokens from before versions existed lack
@@ -130,7 +135,9 @@ export const onRequest: PagesFunction<Env> = async ({
   data.visit = {
     // A visit that advances the streak writes it (and any payout), moving
     // the global version past the one read with it
-    syncVersion: advanceStreak(streak, now) === null ? live.sync_version : null,
+    syncVersion: isStreakVisit && advanceStreak(streak, now) !== null
+      ? null
+      : live.sync_version,
     streakReward,
   } satisfies Visit;
 
