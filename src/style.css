@@ -382,6 +382,24 @@
     @apply translate-x-0;
   }
 
+  /*
+   * On phones a toast is a banner, as the system's own notifications are:
+   * full width below the notch, dropping in from the top edge and back up
+   * when it goes
+   */
+  @media (width < 40rem) {
+    #toast-container {
+      @apply inset-x-3 w-auto m-0;
+    }
+    .toast {
+      @apply min-w-0;
+      translate: 0 calc(-100% - 2rem - env(safe-area-inset-top));
+    }
+    .toast.toast-show {
+      translate: 0 0;
+    }
+  }
+
   .badge-active {
     @apply bg-green-700;
   }
