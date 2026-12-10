@@ -4,8 +4,9 @@ import { BANK_USER_ID } from "@lib/common/displayName.ts";
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import type { DatabaseSync } from "node:sqlite";
 import { globalVersion, runBatch, setupDb } from "../testing/d1.ts";
-import type { UiUserRow } from "../user.ts";
-import { formatCursor } from "./cursor.ts";
+import { TRANSACTION_COLUMNS } from "../transaction/view.ts";
+import { UI_USER_COLUMNS, type UiUserRow } from "../user.ts";
+import { formatCursor, SYNC_EPOCH } from "./cursor.ts";
 import {
   type SnapshotRows,
   type SyncCounts,
@@ -26,6 +27,43 @@ const SELINA = 3;
 const VIEWER = { userId: SAMUEL, sessionVersion: 0 };
 
 const rows = <T>(db: DatabaseSync, sql: string) => db.prepare(sql).all() as T[];
+
+/**
+ * The columns each {@link SYNC_EPOCH} syncs per user and per transaction.
+ * Changing them without bumping the epoch leaves every client merging
+ * changes into rows of the old shape: bump it, and add its columns here.
+ */
+const SYNCED_COLUMNS_OF_EPOCH: Record<
+  number,
+  { users: string; transactions: readonly string[] }
+> = {
+  1: {
+    users: "id, first_name, last_name, mps, email, banned_at",
+    transactions: [
+      "id",
+      "recipient_user_id",
+      "delta",
+      "reason",
+      "transaction_type",
+      "sender_user_id",
+      "created_by_user_id",
+      "created_at",
+      "status",
+      "required_vouches",
+      "revoked_by_user_id",
+      "revoked_at",
+      "revoke_reason",
+      "vouch_count",
+    ],
+  },
+};
+
+Deno.test("SYNC_EPOCH: bumped whenever the synced columns change", () => {
+  assertEquals(
+    { users: UI_USER_COLUMNS, transactions: TRANSACTION_COLUMNS },
+    SYNCED_COLUMNS_OF_EPOCH[SYNC_EPOCH],
+  );
+});
 
 /**
  * Reads the snapshot {@link toSnapshotSql} describes the way the handler
