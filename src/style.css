@@ -136,6 +136,11 @@
   body[data-section="bank"] > main {
     padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
   }
+  /* A user's page starts at the top: centred, the profile would jump with
+     every switch between a long history and a short or empty one */
+  main:has(> #profile) {
+    @apply justify-start;
+  }
   /* Room below the history for the user page's fixed send/revoke bar */
   body[data-section="bank"] > main:has(#mps-actions:not([hidden])) {
     padding-bottom: calc(6rem + env(safe-area-inset-bottom));

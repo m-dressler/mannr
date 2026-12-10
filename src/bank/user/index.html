@@ -36,7 +36,7 @@
 <!-- Who the owner is, in one row lined up with the history below: picture
      left, name and balance beside it, and for those who may ban, a quiet
      ban (or, banned, unban) at the end: it's rarely wanted -->
-<div class="flex items-center gap-4 w-full max-w-2xl mb-8">
+<div class="flex items-center gap-4 w-full max-w-2xl mb-4">
   <img
     id="profile-picture"
     src="https://www.gravatar.com/avatar/?d=mp"
@@ -83,20 +83,25 @@
 >{banned_banner}</p>
 
 <section class="transactions-section w-full max-w-2xl">
-  <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
-    <h2 class="text-2xl font-bold">{transaction_history}</h2>
-    <nav class="flex gap-1 text-sm select-none">
+  <!-- The history's one control, centred: which side of it to show, as a
+       segmented pill whose red half slides over (index.ts). Its name, the
+       history's, is for screen readers; the content says it otherwise -->
+  <div class="flex justify-center mb-4">
+    <nav
+      aria-label="{transaction_history}"
+      class="grid grid-cols-2 p-1 rounded-full bg-main/10 text-sm font-semibold select-none"
+    >
       <a
         href="?direction=incoming"
         data-direction="incoming"
-        class="px-3 py-1 rounded no-underline text-main/60 visited:text-main/60 hover:text-main aria-[current=page]:bg-red aria-[current=page]:text-main aria-[current=page]:[view-transition-name:direction-tab]"
+        class="h-9 px-5 inline-flex items-center justify-center rounded-full no-underline text-main/60 visited:text-main/60 hover:text-main aria-[current=page]:bg-red aria-[current=page]:text-main aria-[current=page]:[view-transition-name:direction-tab]"
       >
         {received}
       </a>
       <a
         href="?direction=outgoing"
         data-direction="outgoing"
-        class="px-3 py-1 rounded no-underline text-main/60 visited:text-main/60 hover:text-main aria-[current=page]:bg-red aria-[current=page]:text-main aria-[current=page]:[view-transition-name:direction-tab]"
+        class="h-9 px-5 inline-flex items-center justify-center rounded-full no-underline text-main/60 visited:text-main/60 hover:text-main aria-[current=page]:bg-red aria-[current=page]:text-main aria-[current=page]:[view-transition-name:direction-tab]"
       >
         {sent}
       </a>
