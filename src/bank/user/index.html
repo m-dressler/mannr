@@ -185,9 +185,11 @@
 
 <!-- Send/revoke, always within reach: a bar along the bottom edge on
      phones, where thumbs are; a floating pill on wider screens. main makes
-     room for it (src/style.css) -->
+     room for it (src/style.css). Named, so a view transition keeps it still
+     and on top, rather than drawing the cards behind it over it -->
 <div
   id="mps-actions"
+  style="view-transition-name: mps-actions"
   class="fixed z-10 inset-x-0 bottom-0 flex gap-3 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-background-light/90 backdrop-blur border-t border-main/10 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:bottom-6 sm:gap-1.5 sm:p-1.5 sm:rounded-full sm:border sm:shadow-lg sm:shadow-black/50"
 >
   <button

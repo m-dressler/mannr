@@ -25,6 +25,20 @@
   animation: fade 0.25s ease both;
 }
 
+/* In-page changes (lib/client/viewTransition.ts) swap what has no name of
+   its own at once: fading the page as a whole would blink all of it, the
+   fixed Send/Revoke bar included, while only named parts move */
+html[data-in-page-transition]::view-transition-old(root),
+html[data-in-page-transition]::view-transition-new(root) {
+  animation: none;
+}
+
+/* The user page's fixed Send/Revoke bar stays on top: cards new to a
+   transition would otherwise be stacked over it */
+::view-transition-group(mps-actions) {
+  z-index: 1;
+}
+
 /*
  * Page to page with a direction (src/js/pageTransition.ts), as native apps
  * push and pop screens: going deeper, the new page slides in from the right
