@@ -213,7 +213,7 @@
       </main>
       <footer>
         <form method="dialog">
-          <button class="py-1">{streak_info.close}</button>
+          <button>{streak_info.close}</button>
         </form>
       </footer>
     </article>
@@ -228,7 +228,7 @@
         value="transfer"
       />
       <header>
-        <h4 data-type="owner-named">{send_mps_to, name: [NAME]}</h4>
+        <h4 data-type="owner-named">{send_mps_to, mp: [MP], name: [NAME]}</h4>
       </header>
       <main>
         <search class="flex items-center w-full gap-1 mb-2">
@@ -284,7 +284,7 @@
         <button
           type="submit"
           data-type="create-btn"
-          class="py-1 bg-gray-600 hover:bg-gray-700"
+          class="bg-main/10 hover:bg-main/20"
           style="display: none"
           data-needs-network
         >
@@ -293,9 +293,9 @@
         <button
           type="submit"
           data-type="transfer-btn"
-          class="py-1"
           data-needs-network
         >
+          <img src="@lib/client/icons/mps-send.svg" inline class="w-5 h-5 shrink-0">
           {transfer}
         </button>
       </footer>
@@ -305,7 +305,7 @@
     <form method="post" id="revoke-mps-form" enhance>
       <input type="hidden" name="client_key" />
       <header>
-        <h4 data-type="owner-named">{revoke_mps_from, name: [NAME]}</h4>
+        <h4 data-type="owner-named">{revoke_mps_from, mp: [MP], name: [NAME]}</h4>
       </header>
       <main>
         <search class="flex items-center w-full gap-1 mb-1">
@@ -362,9 +362,9 @@
         <button
           type="submit"
           data-type="revoke-btn"
-          class="py-1"
           data-needs-network
         >
+          <img src="@lib/client/icons/mps-revoke.svg" inline class="w-5 h-5 shrink-0">
           {revoke}
         </button>
       </footer>
@@ -392,11 +392,11 @@
         <button
           type="button"
           data-type="cancel-btn"
-          class="py-1 bg-gray-600 hover:bg-gray-700"
+          class="bg-main/10 hover:bg-main/20"
         >
           {cancel}
         </button>
-        <button type="submit" class="py-1" data-needs-network>
+        <button type="submit" data-needs-network>
           {revoke}
         </button>
       </footer>

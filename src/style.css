@@ -304,6 +304,16 @@
     @apply flex justify-end gap-2 p-3 border-t;
   }
 
+  /* A dialog's actions look like the user page's send/revoke bar: on
+     phones, buttons as wide as the sheet; wider, compact labelled pills */
+  dialog.modal footer > form {
+    @apply contents;
+  }
+  dialog.modal footer button {
+    @apply flex-1 inline-flex items-center justify-center gap-2 h-12 py-0
+      text-base font-semibold sm:flex-none sm:h-10 sm:px-5 sm:rounded-full;
+  }
+
   /*
    * Bottom sheets on phones: below the sm breakpoint a dialog docks to the
    * bottom edge, full width with rounded top corners, within thumb reach of

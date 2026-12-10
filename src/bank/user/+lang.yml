@@ -1,14 +1,14 @@
 en:
   send: Send
   send_mps: Send Masculinity Points
-  send_mps_to: Send Masculinity Points to {name}
+  send_mps_to: Send {mp} to {name}
   transfer: Transfer
   create: Create
   revoke: Revoke
   reason: Reason
   available_balance: Available balance
   revoke_mps: Revoke Masculinity Points
-  revoke_mps_from: Revoke Masculinity Points from {name}
+  revoke_mps_from: Revoke {mp} from {name}
   revoke_transaction: Revoke this transaction?
   revoke_transaction_reason: Reason (optional)
   cancel: Cancel

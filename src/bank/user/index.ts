@@ -392,11 +392,16 @@ onDomReady(() => {
   const nameEl = document.getElementById("name")!;
   const balanceEl = document.getElementById("mps-balance")!;
   const mpsAmountEl = balanceEl.querySelector<HTMLElement>("[data-mps]")!;
-  /** The dialog headings naming the owner, with `[NAME]` where the name goes */
+  /**
+   * The dialog headings naming the owner, with `[NAME]` where the name goes
+   * and `[MP]` where the currency sign does
+   */
   const ownerNamed = Array.from(
     document.querySelectorAll<HTMLElement>("[data-type=owner-named]"),
     (el) => ({ el, text: el.textContent ?? "" }),
   );
+  /** The MP sign as the page renders it (the balance's), copied into headings */
+  const mpsSign = balanceEl.querySelector("abbr.mps")!;
 
   /** How long the balance takes to count to a new amount, in ms */
   const COUNT_UP_MS = 600;
@@ -441,7 +446,13 @@ onDomReady(() => {
     nameEl.textContent = owner.first_name;
     showBalance(owner.mps);
     for (const { el, text } of ownerNamed) {
-      el.textContent = text.replaceAll("[NAME]", owner.first_name);
+      el.replaceChildren(
+        ...text.split(/(\[MP\])/).map((part) =>
+          part === "[MP]"
+            ? mpsSign.cloneNode(true)
+            : part.replaceAll("[NAME]", owner.first_name)
+        ),
+      );
     }
     // Pair them with the same user's row on the leaderboard (src/bank/index.ts)
     avatar.style.viewTransitionName = `user-avatar-${owner.gravatarId}`;
@@ -464,9 +475,7 @@ onDomReady(() => {
 
     const { viewer } = store;
     // Only creators create; nobody transfers to themselves
-    createBtn.style.display = hasRole(viewer.roles, "create_mt")
-      ? "inline-block"
-      : "none";
+    createBtn.style.display = hasRole(viewer.roles, "create_mt") ? "" : "none";
     transferBtn.style.display = profileUserId === viewer.userId ? "none" : "";
 
     showOwner(owner);
