@@ -316,10 +316,15 @@ onDomReady(() => {
   banForm?.addEventListener("form-response", onBanResponse);
   unbanForm?.addEventListener("form-response", onBanResponse);
 
+  /** The icons opening the send and revoke dialogs: no use on a banned owner */
+  const mpsActions = document.getElementById("mps-actions");
+
   /** Shows whether `owner`, the profile owner, is banned, and the viewer's controls */
   const showBanControls = (store: BankStore, owner: UiUser) => {
-    if (!banControls) return;
     const targetIsBanned = owner.banned;
+    // The API refuses transactions on a banned user anyway
+    if (mpsActions) mpsActions.hidden = targetIsBanned;
+    if (!banControls) return;
     const viewerCanBan = hasRole(store.viewer.roles, "ban_users") &&
       profileUserId !== store.viewer.userId;
 

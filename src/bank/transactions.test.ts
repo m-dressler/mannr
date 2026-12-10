@@ -349,6 +349,38 @@ Deno.test("create: the existing rules still refuse", async () => {
   assertEquals(createdCount(db), 0);
 });
 
+Deno.test("create: nothing is created on a banned user's page", async () => {
+  // Banned users take no part in the bank, as recipients of a gain or a
+  // penalty any more than as viewers
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, ADMIN.userId, 100);
+  setBalance(db, SELINA.userId, 100);
+  db.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
+    .run(NOW, SELINA.userId);
+
+  const forms: Record<string, string>[] = [
+    { mode: "transfer", reason: "Gift", delta: "10" },
+    { mode: "transfer", reason: "Fine", delta: "10", negative: "on" },
+    { mode: "create", reason: "Gym", delta: "10" },
+    { mode: "create", reason: "Fine", delta: "10", negative: "on" },
+  ];
+  const attempts = await Promise.all(
+    forms.map((fields) => postCreate(env, ADMIN, SELINA.userId, fields)),
+  );
+
+  assertEquals(
+    attempts.map(({ response }) => [
+      response.status,
+      response.headers.get("X-Toast"),
+    ]),
+    Array(4).fill([403, "user_banned"]),
+  );
+  assertEquals(createdCount(db), 0);
+  assertEquals(balanceOf(db, ADMIN.userId).mps, 100);
+  assertEquals(balanceOf(db, SELINA.userId).mps, 100);
+});
+
 /** Creates a pending mint of 40 to Selina by the admin, one vouch short */
 const pendingMint = async (env: TestEnv) => {
   const { response } = await postCreate(env, ADMIN, SELINA.userId, {

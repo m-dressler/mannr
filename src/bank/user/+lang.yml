@@ -27,6 +27,8 @@ en:
         message: An error occurred. Please try again.
       - name: user_not_found
         message: User not found.
+      - name: user_banned
+        message: This user is banned and can't take part in transactions.
       - name: invalid_reason
         message: Please select a valid reason.
       - name: insufficient_permissions
