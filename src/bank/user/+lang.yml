@@ -15,6 +15,10 @@ en:
   transaction_history: Transaction History
   received: Received
   sent: Sent
+  vouch: Vouch
+  status_pending: Pending
+  status_vouched: Vouched
+  status_revoked: Revoked
   empty_received: No Masculinity Points received yet.
   empty_sent: No Masculinity Points sent yet.
   custom_reason: Custom Reason

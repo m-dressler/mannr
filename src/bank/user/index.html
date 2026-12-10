@@ -102,13 +102,24 @@
       </a>
     </nav>
   </div>
-  <ul id="transactions-list" class="list-none p-0 space-y-3">
+  <ul id="transactions-list" class="list-none p-0 space-y-2">
     <template id="transaction-template">
-      <li data-slot="card" class="bg-background-light rounded-lg p-3 border border-gray-700">
+      <!-- Two lines: what and how much, then who, when and any status out
+           of the ordinary. A revocable card expands on a tap to offer it -->
+      <li
+        data-slot="card"
+        class="bg-background-light rounded-lg px-3 py-2.5 border border-gray-700"
+      >
+        <div class="flex justify-between items-baseline gap-3">
+          <p class="min-w-0 font-semibold break-words" data-slot="reason"></p>
+          <p class="shrink-0 font-bold whitespace-nowrap" data-slot="delta">
+            <span data-slot="delta-sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-slot="delta-amount"></span>
+          </p>
+        </div>
         <div
-          class="flex justify-between items-center gap-2 mb-2 text-sm text-slate-300"
+          class="flex justify-between items-center gap-2 mt-1 text-sm text-slate-300"
         >
-          <p class="min-w-0">
+          <p class="min-w-0 truncate">
             <span data-slot="incoming" class="hidden">{global.from}</span>
             <span data-slot="outgoing" class="hidden">{global.to}</span>
             <span data-slot="creator"></span>
@@ -116,36 +127,33 @@
             <time data-slot="date" class="whitespace-nowrap"></time>
           </p>
           <span
-            class="badge shrink-0 px-2 py-1 rounded text-xs font-semibold uppercase text-white"
-            data-slot="status-badge"
+            data-slot="status"
+            class="badge shrink-0 px-2 py-0.5 rounded text-xs font-semibold"
           >
-            <span data-slot="status-text"></span>
+            <span data-slot="status-pending" class="hidden">{status_pending}</span>
+            <span data-slot="status-vouched" class="hidden">{status_vouched}</span>
+            <span data-slot="status-revoked" class="hidden">{status_revoked}</span>
+            <span data-slot="vouches"></span>
           </span>
-        </div>
-        <div class="flex justify-between gap-3">
-          <p class="min-w-0 text-lg font-medium break-words" data-slot="reason"></p>
-          <p class="shrink-0 font-bold text-lg whitespace-nowrap" data-slot="delta">
-            <span data-slot="delta-sign"></span><abbr class="mps" title="{mps_name}">MP</abbr><span data-slot="delta-amount"></span>
-          </p>
+          <button
+            data-slot="btn-vouch"
+            class="relative shrink-0 h-8 px-3 py-0 rounded-full bg-green-600 hover:bg-green-700 text-xs font-semibold text-white before:absolute before:-inset-1.5 before:content-['']"
+            data-needs-network
+          >
+            {vouch} <span data-slot="vouches"></span>
+          </button>
         </div>
         <div
-          class="flex gap-2 mt-3 pt-3 border-t border-gray-700 text-white"
           data-slot="actions"
+          class="flex justify-end mt-2.5 pt-2.5 border-t border-gray-700"
         >
           <button
-            class="bg-green-600 hover:bg-green-700 px-3 py-1 rounded text-sm font-medium transition-colors"
-            data-slot="btn-vouch"
-            data-needs-network
-          >
-            Vouch
-          </button>
-          <button
-            class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium transition-colors"
             data-slot="btn-revoke"
             data-dialog="revoke-transaction-modal"
+            class="h-9 px-4 py-0 rounded-full text-sm font-semibold"
             data-needs-network
           >
-            Revoke
+            {revoke}
           </button>
         </div>
       </li>

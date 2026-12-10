@@ -415,38 +415,52 @@ Deno.test("toHistoryCard: the Bank by its name, a user the copy lacks as Unknown
   );
 });
 
-Deno.test("toHistoryCard: pending ones show their vouches in the status", () => {
+Deno.test("toHistoryCard: an active transaction, the normal case, has no status to show", () => {
+  const held = store({ users: USERS });
+
+  assertEquals(toHistoryCard(held, transaction(1), 3).status, {
+    kind: "active",
+  });
+});
+
+Deno.test("toHistoryCard: a revoked transaction shows as revoked", () => {
   const held = store({ users: USERS });
 
   assertEquals(
+    toHistoryCard(held, transaction(1, { status: "revoked" }), 3).status,
+    { kind: "revoked" },
+  );
+});
+
+Deno.test("toHistoryCard: a pending one the viewer can't vouch for shows its vouches", () => {
+  const withoutRole = store({
+    users: USERS,
+    viewer: { ...VIEWER, roles: 0 },
+  });
+
+  assertEquals(
     toHistoryCard(
-      held,
+      withoutRole,
       transaction(1, { status: "pending", vouch_count: 1 }),
       3,
-    ).statusText,
-    "PENDING (1/2)",
+    ).status,
+    { kind: "pending", vouches: 1, required: 2 },
   );
-  assertEquals(toHistoryCard(held, transaction(1), 3).statusText, "ACTIVE");
 });
 
 Deno.test("toHistoryCard: a voucher may vouch for others' pending transactions, once", () => {
   const pending = transaction(1, { status: "pending", vouch_count: 1 });
   const held = store({ users: USERS });
 
-  assertEquals(toHistoryCard(held, pending, 3).canVouch, true);
-  assertEquals(
-    toHistoryCard(store({ users: USERS, vouched: [1] }), pending, 3).canVouch,
-    false,
-  );
-  assertEquals(
-    toHistoryCard(held, transaction(1, { status: "active" }), 3).canVouch,
-    false,
-  );
-  const withoutRole = store({
-    users: USERS,
-    viewer: { ...VIEWER, roles: 0 },
+  assertEquals(toHistoryCard(held, pending, 3).status, {
+    kind: "vouchable",
+    vouches: 1,
+    required: 2,
   });
-  assertEquals(toHistoryCard(withoutRole, pending, 3).canVouch, false);
+  assertEquals(
+    toHistoryCard(store({ users: USERS, vouched: [1] }), pending, 3).status,
+    { kind: "vouched", vouches: 1, required: 2 },
+  );
 });
 
 Deno.test("toHistoryCard: no vouching for a transaction one is party to", () => {
@@ -462,8 +476,8 @@ Deno.test("toHistoryCard: no vouching for a transaction one is party to", () => 
   ) {
     assertEquals(
       toHistoryCard(held, transaction(1, { ...pending, ...party }), 3)
-        .canVouch,
-      false,
+        .status.kind,
+      "pending",
       JSON.stringify(party),
     );
   }
@@ -477,7 +491,7 @@ Deno.test("toHistoryCard: the loser of a negative mint may accept it without the
     recipient_user_id: 2,
   });
 
-  assertEquals(toHistoryCard(held, penalty, 2).canVouch, true);
+  assertEquals(toHistoryCard(held, penalty, 2).status.kind, "vouchable");
 });
 
 Deno.test("toHistoryCard: revokers may revoke what isn't revoked yet", () => {
@@ -567,8 +581,8 @@ Deno.test("applyTransactionChange: updates the transaction's state and balances"
   assertEquals(applied.users[3].mps, 20);
   assertEquals(applied.vouched, [1]);
   assertEquals(
-    toHistoryCard(applied, applied.transactions[1], 3).canVouch,
-    false,
+    toHistoryCard(applied, applied.transactions[1], 3).status,
+    { kind: "active" },
   );
 });
 

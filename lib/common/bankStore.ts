@@ -334,18 +334,45 @@ export const userHistory = (
     )
     .sort((a, b) => b.created_at - a.created_at || b.id - a.id);
 
+/**
+ * What a history card says of its transaction's state, from the viewer's
+ * side. An active one, the normal case, says nothing. A pending one says
+ * whether the viewer may vouch for it now (`vouchable`), already has
+ * (`vouched`), or neither (`pending`), with its vouches so far of the
+ * `required` ones.
+ */
+export type CardStatus =
+  | { kind: "active" }
+  | { kind: "revoked" }
+  | {
+    kind: "pending" | "vouchable" | "vouched";
+    vouches: number;
+    required: number;
+  };
+
 /** A transaction as a card in a user's history shows it */
 export type HistoryCard = {
   transaction: SyncedTransaction;
   direction: TransactionDirection;
   /** Who the card names: the creator of received, the recipient of sent */
   counterparty: string;
-  /** The status, upper-cased, with the vouches so far if pending */
-  statusText: string;
-  /** Whether the viewer may vouch for it now */
-  canVouch: boolean;
+  status: CardStatus;
   /** Whether the viewer may revoke it */
   canRevoke: boolean;
+};
+
+/** The {@link CardStatus} of `transaction` for a viewer who `mayVouch` */
+const toCardStatus = (
+  transaction: SyncedTransaction,
+  { mayVouch, vouched }: { mayVouch: boolean; vouched: boolean },
+): CardStatus => {
+  if (transaction.status !== "pending") return { kind: transaction.status };
+  const progress = {
+    vouches: transaction.vouch_count,
+    required: transaction.required_vouches,
+  };
+  if (vouched) return { kind: "vouched", ...progress };
+  return { kind: mayVouch ? "vouchable" : "pending", ...progress };
 };
 
 /**
@@ -384,12 +411,10 @@ export const toHistoryCard = (
         ? transaction.created_by_user_id
         : transaction.recipient_user_id,
     ),
-    statusText: transaction.status.toUpperCase() +
-      (transaction.status === "pending"
-        ? ` (${transaction.vouch_count}/${transaction.required_vouches})`
-        : ""),
-    canVouch: mayVouch && transaction.status === "pending" &&
-      !store.vouched.includes(transaction.id),
+    status: toCardStatus(transaction, {
+      mayVouch,
+      vouched: store.vouched.includes(transaction.id),
+    }),
     canRevoke: hasRole(roles, "revoke_transaction") &&
       transaction.status !== "revoked",
   };

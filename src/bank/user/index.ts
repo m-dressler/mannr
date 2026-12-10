@@ -6,6 +6,7 @@ import {
   applyCreated,
   applyTransactionChange,
   type BankStore,
+  type CardStatus,
   type HistoryCard,
   toHistoryCard,
   userHistory,
@@ -18,7 +19,11 @@ import { toAmountParts } from "@lib/common/mps.ts";
 import { reasonText } from "@lib/common/reason.ts";
 import { hasRole } from "@lib/common/roles.ts";
 import { parseTransactionDirection } from "@lib/common/transactionDirection.ts";
-import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
+import {
+  HTMLTemplater,
+  type TemplateAttributeMapper,
+  type TemplateElementMapper,
+} from "@md/html-templater";
 import onDomReady from "@md/on-dom-ready";
 import fuzzysort from "fuzzysort";
 import type { TransactionChange } from "@lib/server/transaction/view.ts";
@@ -193,39 +198,84 @@ onDomReady(() => {
   const emptyHistory = document.getElementById("transactions-empty")!;
   const transactionTemplater = new HTMLTemplater("#transaction-template");
 
+  /**
+   * The revocable card tapped open to offer revoking, if any. Kept by id: a
+   * render makes every card anew
+   */
+  let expandedId: number | null = null;
+
+  /** A card's template mapping by slot name (`data-slot`), not selector */
+  type SlotMapper = Record<string, TemplateAttributeMapper<HTMLElement>>;
+
+  /** The slot mapping of a card's status, by {@link CardStatus} */
+  const toStatusTemplate = (status: CardStatus): SlotMapper => {
+    if (status.kind === "active") return { status: null, "btn-vouch": null };
+    if (status.kind === "revoked") {
+      return {
+        status: { classList: ["badge-revoked"] },
+        "status-revoked": { className: "" },
+        "btn-vouch": null,
+      };
+    }
+    const vouches = `(${status.vouches}/${status.required})`;
+    // A vouch the viewer may give is the status itself, made a button
+    if (status.kind === "vouchable") return { status: null, vouches };
+    return {
+      status: { classList: [`badge-${status.kind}`] },
+      [`status-${status.kind}`]: { className: "" },
+      vouches,
+      "btn-vouch": null,
+    };
+  };
+
   /** The template mapping that renders `card` */
   const toCardTemplate = (
-    { transaction, direction, counterparty, statusText, canVouch, canRevoke }:
-      HistoryCard,
+    { transaction, direction, counterparty, status, canRevoke }: HistoryCard,
   ): TemplateElementMapper => {
-    const toSlots = (map: TemplateElementMapper): TemplateElementMapper =>
+    const toSlots = (map: SlotMapper): TemplateElementMapper =>
       Object.fromEntries(
         Object.entries(map).map(([k, v]) => [`[data-slot="${k}"]`, v]),
       );
+    const id = String(transaction.id);
+    const revoked = status.kind === "revoked";
+    const expanded = canRevoke && expandedId === transaction.id;
 
     return toSlots({
-      // Each card glides to its new place when the history re-renders
-      card: { style: { viewTransitionName: `transaction-${transaction.id}` } },
+      // Each card glides to its new place when the history re-renders, and
+      // grows in place when tapped open
+      card: {
+        style: { viewTransitionName: `transaction-${transaction.id}` },
+        // Out of the running, a revoked card steps back
+        classList: revoked ? ["opacity-60"] : [],
+        ...(canRevoke && {
+          "data-id": id,
+          tabIndex: 0,
+          role: "button",
+          "aria-expanded": String(expanded),
+          classList: ["cursor-pointer"],
+        }),
+      },
       date: {
         textContent: formatWhen(
           new Date(transaction.created_at * 1000),
           new Date(),
         ),
       },
-      "status-badge": { classList: [`badge-${transaction.status}`] },
-      "status-text": statusText,
       reason: reasonText(transaction.reason),
       [direction]: { className: "" },
       creator: counterparty,
       delta: {
-        classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
+        classList: [
+          `text-${transaction.delta >= 0 ? "green" : "red"}-500`,
+          ...(revoked ? ["line-through"] : []),
+        ],
       },
       "delta-sign": toAmountParts(transaction.delta).sign,
       "delta-amount": toAmountParts(transaction.delta).amount,
-      // Remove actions if nothing can be done
-      ...(!canVouch && !canRevoke && { actions: null }),
-      "btn-vouch": canVouch ? { "data-id": transaction.id + "" } : null,
-      "btn-revoke": canRevoke ? { "data-id": transaction.id + "" } : null,
+      "btn-vouch": { "data-id": id },
+      ...toStatusTemplate(status),
+      // Revoking is rare: offered only on the card tapped open
+      ...(expanded ? { "btn-revoke": { "data-id": id } } : { actions: null }),
     });
   };
 
@@ -327,9 +377,32 @@ onDomReady(() => {
   };
 
   // Event delegation for vouch/revoke buttons
+  /** Opens the revocable card `card` to offer revoking, or closes it */
+  const toggleCard = (card: HTMLElement) => {
+    const id = Number(card.dataset.id);
+    expandedId = expandedId === id ? null : id;
+    withViewTransition(() => latest && render(latest));
+  };
+
+  container.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (
+      !(e.target instanceof HTMLElement) || !e.target.matches("li[data-id]")
+    ) {
+      return;
+    }
+    e.preventDefault();
+    toggleCard(e.target);
+  });
+
   container.addEventListener("click", (e) => {
-    const target = e.target;
-    if (!(target instanceof HTMLButtonElement)) return;
+    if (!(e.target instanceof Element)) return;
+    const target = e.target.closest("button");
+    if (!target) {
+      const card = e.target.closest<HTMLElement>("li[data-id]");
+      if (card) toggleCard(card);
+      return;
+    }
 
     const buttonType = target.getAttribute("data-slot");
     if (buttonType === "btn-vouch") {
