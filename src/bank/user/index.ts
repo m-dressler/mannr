@@ -267,21 +267,29 @@ onDomReady(() => {
   };
 
   /**
-   * Runs `write`, a card button's request, marking `button` `aria-busy`
-   * meanwhile: the page then waits with reloading onto a new build
+   * Runs `write`, a card button's request, with `button` disabled and
+   * marked `aria-busy` meanwhile: a second click sends nothing, and the
+   * page waits with reloading onto a new build
    */
-  const whileBusy = async (button: Element, write: () => Promise<void>) => {
+  const whileBusy = async (
+    button: HTMLButtonElement,
+    write: () => Promise<void>,
+  ) => {
+    if (button.disabled) return;
+    button.disabled = true;
     button.setAttribute("aria-busy", "true");
     try {
       await write();
     } finally {
+      button.disabled = false;
       button.removeAttribute("aria-busy");
     }
   };
 
   // Event delegation for vouch/revoke buttons
   container.addEventListener("click", (e) => {
-    const target = e.target as HTMLElement;
+    const target = e.target;
+    if (!(target instanceof HTMLButtonElement)) return;
 
     const buttonType = target.getAttribute("data-slot");
     if (buttonType === "btn-vouch") {
