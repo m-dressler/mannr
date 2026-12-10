@@ -7,7 +7,9 @@
 --
 -- Existing rows count as written at version 1, so a client syncing from 0
 -- fetches everything. Mirrors lib/d1/versioning.sql and the `version` and
--- `vouch_count` columns of the table files; runs once.
+-- `vouch_count` columns of the table files; runs once. A second run fails
+-- on the `bank_meta` insert, before changing anything, and a failed run is
+-- rolled back by D1, so retrying one is safe.
 -- The global version of synced data: the latest version any synced row
 -- (users, transactions, transaction_vouches) was stamped with
 CREATE TABLE IF NOT EXISTS bank_meta (

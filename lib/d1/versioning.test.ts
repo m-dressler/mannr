@@ -622,3 +622,23 @@ Deno.test("migration: later writes are versioned", () => {
     transaction_vouches: [vouchId],
   });
 });
+
+Deno.test("migration: a second run fails on its first write, changing nothing", () => {
+  // D1 rolls a failed file back, but a second run must fail before anything
+  // else could happen: the backfill would restamp every row
+  const db = preMigrationDb();
+  db.exec(migrationSql);
+  const schema = schemaOf(db);
+  const versions = changedSince(db, 0);
+
+  assertThrows(
+    () => db.exec(migrationSql),
+    Error,
+    "UNIQUE constraint failed: bank_meta.id",
+  );
+
+  assertEquals(globalVersion(db), 1);
+  assertEquals(changedSince(db, 0), versions);
+  assertEquals(changedSince(db, 1), NOTHING);
+  assertEquals(schemaOf(db), schema);
+});
