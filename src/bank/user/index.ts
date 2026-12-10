@@ -640,8 +640,7 @@ onDomReady(() => {
 
   /**
    * Shows `mps` as the owner's balance. A change after the first render
-   * counts there from the amount on screen, even mid-count, unless the
-   * viewer asked for less motion
+   * counts there from the amount on screen, even mid-count
    */
   const showBalance = (mps: number) => {
     mpsAmountEl.dataset.mps = String(mps);
@@ -651,10 +650,7 @@ onDomReady(() => {
       shownMps = value;
       mpsAmountEl.textContent = new Intl.NumberFormat().format(value);
     };
-    if (
-      from === null || from === mps ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) return show(mps);
+    if (from === null || from === mps) return show(mps);
 
     const start = performance.now();
     const step = (now: number) => {

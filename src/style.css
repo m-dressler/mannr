@@ -9,6 +9,13 @@
   --color-red: rgb(192, 19, 19);
 }
 
+/*
+ * Motion is part of the app's look, so it animates whatever the
+ * prefers-reduced-motion setting says. A deliberate choice (2026-12-10):
+ * honouring it halfway left things jumping on phones with animations off,
+ * and the owner chose always animating over not animating. Don't add
+ * reduced-motion rules back without asking.
+ */
 @view-transition {
   navigation: auto;
 }
@@ -47,31 +54,22 @@
     opacity: 0.5;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  html:active-view-transition-type(forward) {
-    &::view-transition-old(root) {
-      animation: push-under 0.35s ease both;
-    }
-    &::view-transition-new(root) {
-      animation: push-in 0.35s ease both;
-    }
+html:active-view-transition-type(forward) {
+  &::view-transition-old(root) {
+    animation: push-under 0.35s ease both;
   }
-  html:active-view-transition-type(back) {
-    &::view-transition-old(root) {
-      animation: pop-out 0.35s ease both;
-      /* Above the page it uncovers */
-      z-index: 1;
-    }
-    &::view-transition-new(root) {
-      animation: pop-under 0.35s ease both;
-    }
+  &::view-transition-new(root) {
+    animation: push-in 0.35s ease both;
   }
 }
-
-/* Asked for less motion: what changes still cross-fades, nothing travels */
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*) {
-    animation: none;
+html:active-view-transition-type(back) {
+  &::view-transition-old(root) {
+    animation: pop-out 0.35s ease both;
+    /* Above the page it uncovers */
+    z-index: 1;
+  }
+  &::view-transition-new(root) {
+    animation: pop-under 0.35s ease both;
   }
 }
 
@@ -477,18 +475,5 @@
 
   .badge-revoked {
     @apply bg-red-700 text-white;
-  }
-
-  /* Asked for less motion: sheets and toasts appear and go without
-     sliding */
-  @media (prefers-reduced-motion: reduce) {
-    dialog.modal,
-    dialog.modal[open] {
-      transition: none;
-      animation: none;
-    }
-    .toast {
-      transition: none;
-    }
   }
 }
