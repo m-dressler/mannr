@@ -79,7 +79,8 @@ const runScriptsAsModules = (vfs: VFS) => {
 /**
  * Writes the precache manifest of the built bank shells into the built
  * service worker, whose own code its build id fingerprints too. A file is fingerprinted by its built contents, or, if
- * copied as is, by the hash cf-page took of it.
+ * copied as is, by the hash cf-page took of it, and read (a web app
+ * manifest, for its icons) the same way, or from its source.
  */
 const precacheShells = async (vfs: VFS) => {
   const shells = [...vfs.build.values()].flatMap((vFile) => {
@@ -97,6 +98,16 @@ const precacheShells = async (vfs: VFS) => {
       : encodeBase64Url(vFile.srcHash);
   };
 
+  const textOf = async (pathname: string) => {
+    const vFile = vfs.build.get(pathname);
+    if (!vFile || vFile.status === "deleted") return null;
+    const contents = vFile.buildContents ?? vFile.srcContents;
+    if (contents === undefined) return await Deno.readTextFile(vFile.srcPath);
+    return typeof contents === "string"
+      ? contents
+      : new TextDecoder().decode(contents);
+  };
+
   const worker = vfs.build.get(SERVICE_WORKER.url);
   if (worker?.status !== "built" || worker.buildContents === undefined) {
     throw new Error(`${SERVICE_WORKER.url} wasn't built: nothing to precache`);
@@ -108,6 +119,7 @@ const precacheShells = async (vfs: VFS) => {
   const manifest = await toPrecacheManifest({
     shells,
     fingerprintOf,
+    textOf,
     rewrites: toShellRewrites(),
     worker: source,
   });

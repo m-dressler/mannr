@@ -96,10 +96,12 @@ const manifestOf = (
   shells = SHELLS,
   fingerprints: Record<string, string> = FINGERPRINTS,
   worker = WORKER,
+  texts: Record<string, string> = {},
 ) =>
   toPrecacheManifest({
     shells,
     fingerprintOf: (pathname) => fingerprints[pathname] ?? null,
+    textOf: (pathname) => texts[pathname] ?? null,
     rewrites: REWRITES,
     worker,
   });
@@ -155,6 +157,60 @@ Deno.test("toPrecacheManifest: a rewrite to a shell that isn't precached fails t
     () => manifestOf([SHELLS[1]]),
     Error,
     "/bank/user/",
+  );
+});
+
+/** A shell linking a web app manifest, whose icons browsers fetch on reading it */
+const APP_SHELLS = [
+  SHELLS[0],
+  { path: "/bank/", html: `<link href="/manifest.json?v=m1"rel=manifest>` },
+];
+const APP_MANIFEST = JSON.stringify({
+  icons: [
+    { src: "/logos/logo_192.png", sizes: "192x192" },
+    { src: "/logos/logo_512.png", sizes: "512x512" },
+    { src: "https://cdn.example/logo.png", sizes: "1024x1024" },
+    { sizes: "64x64" },
+  ],
+});
+
+Deno.test("toPrecacheManifest: precaches the icons a linked web app manifest lists", async () => {
+  // Browsers fetch them on reading the manifest, offline too
+  const { assets } = await manifestOf(
+    APP_SHELLS,
+    {
+      ...FINGERPRINTS,
+      "/manifest.json": "manifest-1",
+      "/logos/logo_192.png": "icon-192",
+      "/logos/logo_512.png": "icon-512",
+    },
+    WORKER,
+    { "/manifest.json": APP_MANIFEST },
+  );
+
+  assertEquals(assets, [
+    "/logos/logo_192.png",
+    "/logos/logo_512.png",
+    "/manifest.json?v=m1",
+    "/style.css?v=1",
+  ]);
+});
+
+Deno.test("toPrecacheManifest: a manifest icon the build lacks fails the build, naming it", async () => {
+  await assertRejects(
+    () =>
+      manifestOf(
+        APP_SHELLS,
+        {
+          ...FINGERPRINTS,
+          "/manifest.json": "manifest-1",
+          "/logos/logo_192.png": "icon-192",
+        },
+        WORKER,
+        { "/manifest.json": APP_MANIFEST },
+      ),
+    Error,
+    "/logos/logo_512.png",
   );
 });
 

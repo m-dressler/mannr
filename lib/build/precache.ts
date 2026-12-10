@@ -5,6 +5,8 @@
  * The shells are the built pages under the worker's scope that no Function
  * serves; the assets are every same-origin file those pages reference, read
  * from their built HTML with the exact cache-busting `?v=` URLs they load.
+ * Assets also include the icons a linked web app manifest lists, which
+ * browsers fetch on reading it, offline too.
  * The resulting {@link PrecacheManifest} is written into `/sw.js` by
  * `+plugin.ts`, so a change to any precached file changes the worker's bytes
  * and browsers install the new build.
@@ -74,6 +76,33 @@ export const extractAssetUrls = (html: string): string[] => {
   return [...new Set(urls)];
 };
 
+/** The same-origin web app manifests `html` links, as written */
+const extractManifestUrls = (html: string): string[] =>
+  [...html.matchAll(/<link\b([^>]*)>/gi)].flatMap(([, attributes]) => {
+    const rels = (attributeValue(attributes, "rel") ?? "").toLowerCase()
+      .split(/\s+/);
+    const url = attributeValue(attributes, "href");
+    return rels.includes("manifest") && url && ROOT_RELATIVE.test(url)
+      ? [url]
+      : [];
+  });
+
+/**
+ * The same-origin icons the web app manifest `json` lists, each once:
+ * browsers fetch them on reading it. Icons of other origins and malformed
+ * entries are skipped, as the manifest's own consumers would skip them.
+ */
+export const extractManifestIconUrls = (json: string): string[] => {
+  const { icons } = JSON.parse(json) as { icons?: unknown };
+  const urls = (Array.isArray(icons) ? icons : []).flatMap((icon) => {
+    const src = typeof icon === "object" && icon !== null && "src" in icon
+      ? icon.src
+      : null;
+    return typeof src === "string" && ROOT_RELATIVE.test(src) ? [src] : [];
+  });
+  return [...new Set(urls)];
+};
+
 /**
  * The path a page built to `outPath` is served at, if it is a shell: a page
  * under the worker's scope, of the default language (others live under
@@ -103,7 +132,9 @@ const BUILD_ID_LENGTH = 16;
 /**
  * The {@link PrecacheManifest} of `shells`, the built pages to precache by
  * the path they are served at: them, every asset they reference (see
- * {@link extractAssetUrls}), and `rewrites` to them.
+ * {@link extractAssetUrls}) and the icons of the web app manifests they link
+ * (read through `textOf`, see {@link extractManifestIconUrls}), and
+ * `rewrites` to them.
  *
  * The build id fingerprints the shells' HTML, each asset's contents, as
  * `fingerprintOf` tells them by pathname, and the `worker`'s own built code.
@@ -112,14 +143,16 @@ const BUILD_ID_LENGTH = 16;
  * worker must never share the old one's cache: it would fill the cache the
  * old one serves from, or delete it on failing to install.
  *
- * Rejects, failing the build, for an asset the build lacks or a rewrite to a
+ * Rejects, failing the build, for an asset or icon the build lacks or a rewrite to a
  * shell that isn't precached: the worker could never install, or would serve
  * the network where it should serve a shell.
  */
 export const toPrecacheManifest = async (
-  { shells, fingerprintOf, rewrites, worker }: {
+  { shells, fingerprintOf, textOf, rewrites, worker }: {
     shells: readonly { path: string; html: string }[];
     fingerprintOf: (pathname: string) => string | null | Promise<string | null>;
+    /** The built text of the file at `pathname`, `null` if the build lacks it */
+    textOf: (pathname: string) => string | null | Promise<string | null>;
     rewrites: PrecacheManifest["rewrites"];
     worker: string;
   },
@@ -138,8 +171,19 @@ export const toPrecacheManifest = async (
     );
   }
 
+  const manifestUrls = [
+    ...new Set(sortedShells.flatMap(({ html }) => extractManifestUrls(html))),
+  ];
+  // A manifest the build lacks fails below, as an asset
+  const iconUrls = await Promise.all(manifestUrls.map(async (url) => {
+    const json = await textOf(url.split("?")[0]);
+    return json === null ? [] : extractManifestIconUrls(json);
+  }));
   const assets = [
-    ...new Set(sortedShells.flatMap(({ html }) => extractAssetUrls(html))),
+    ...new Set([
+      ...sortedShells.flatMap(({ html }) => extractAssetUrls(html)),
+      ...iconUrls.flat(),
+    ]),
   ].sort();
   const assetFingerprints = await Promise.all(
     assets.map(async (url) => [url, await fingerprintOf(url.split("?")[0])]),
