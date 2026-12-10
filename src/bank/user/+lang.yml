@@ -12,6 +12,8 @@ en:
   transaction_history: Transaction History
   received: Received
   sent: Sent
+  empty_received: No Masculinity Points received yet.
+  empty_sent: No Masculinity Points sent yet.
   custom_reason: Custom Reason
   banned_banner: This user is banned and cannot access the Mannr Bank.
   user_not_found: This user doesn't exist.

@@ -187,6 +187,8 @@ onDomReady(() => {
   // ###########################################
 
   const container = document.getElementById("transactions-list")!;
+  /** Shown instead of the history when the tab holds no transactions */
+  const emptyHistory = document.getElementById("transactions-empty")!;
   const transactionTemplater = new HTMLTemplater("#transaction-template");
 
   /** The template mapping that renders `card` */
@@ -422,6 +424,8 @@ onDomReady(() => {
 
     transactionTemplater.clear();
     const history = userHistory(store, profileUserId, direction);
+    emptyHistory.hidden = history.length > 0;
+    emptyHistory.textContent = emptyHistory.dataset[direction] ?? "";
     // Instantiating nothing would render one blank card
     if (history.length > 0) {
       transactionTemplater.instantiate(
