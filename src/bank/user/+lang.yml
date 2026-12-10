@@ -1,0 +1,54 @@
+en:
+  send_mps: Send Masculinity Points
+  send_mps_to: Send Masculinity Points to {name}
+  transfer: Transfer
+  create: Create
+  revoke: Revoke
+  reason: Reason
+  available_balance: Available balance
+  revoke_mps: Revoke Masculinity Points from {name}
+  transaction_history: Transaction History
+  received: Received
+  sent: Sent
+  custom_reason: Custom Reason
+  banned_banner: This user is banned and cannot access the Mannr Bank.
+  user_not_found: This user doesn't exist.
+  ban_user: Ban user
+  unban_user: Unban user
+  toast:
+    transaction_success: Transaction successful!
+    transaction_created: Transaction created and pending vouches
+    mps_updated: "{name}'s Masculinity Points have been updated"
+    user_banned: User banned
+    user_unbanned: User unbanned
+    errors:
+      - name: generic
+        message: An error occurred. Please try again.
+      - name: user_not_found
+        message: User not found.
+      - name: invalid_reason
+        message: Please select a valid reason.
+      - name: insufficient_permissions
+        message: You don't have permission to perform this action.
+      - name: insufficient_balance
+        message: Insufficient balance for this transfer.
+      - name: invalid_delta
+        message: Please enter a valid amount.
+      - name: transaction_failed
+        message: Failed to create transaction. Please try again.
+      - name: transaction_revoked
+        message: This transaction was revoked.
+      - name: self_transfer
+        message: Cannot transfer Masculinity Points to yourself.
+      - name: ban_self
+        message: You can't ban yourself.
+      - name: ban_peer
+        message: You can't ban another admin who can also ban.
+      - name: already_banned
+        message: User is already banned.
+      - name: not_banned
+        message: User is not banned.
+      - name: ban_failed
+        message: Couldn't ban that user. Please try again.
+      - name: unban_failed
+        message: Couldn't unban that user. Please try again.

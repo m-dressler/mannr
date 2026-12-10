@@ -1,12 +1,35 @@
 /**
  * The service worker of the installed app, registered with the scope of the
- * manifest (`/bank`). It only shows push notifications and opens their page
- * when tapped: there is no `fetch` handler, so nothing is cached and every
- * page loads from the network as without it.
+ * manifest (`/bank`) on every bank page (`lib/client/serviceWorker.ts`).
+ *
+ * It makes the bank open instantly and work offline, read-only: on install
+ * it precaches the build's page shells and the assets they reference (the
+ * {@link PrecacheManifest} the build writes ahead of this code, see
+ * `lib/build/precache.ts`), then answers navigations with a shell and those
+ * assets from that cache. Nothing else is touched: the API, logging in and
+ * out, other origins and every non-GET go to the network as without it, and
+ * the viewer's data lives in the store, never here.
+ *
+ * A deploy changes the manifest, so the browser installs the new worker when
+ * a page checks for one. It precaches the new build in a cache of its own,
+ * all or nothing, takes over at once, deletes the old build's cache, and the
+ * pages it took over reload onto it.
+ *
+ * It also shows push notifications and opens their page when tapped, and
+ * on each push rings the doorbell of every open bank page so it syncs at
+ * once (see `showAndRing`); it keeps none of the bank's data itself.
  *
  * @module
  */
-import { parsePushMessage } from "@lib/common/push.ts";
+import { parsePushMessage, showAndRing } from "@lib/common/push.ts";
+import {
+  cacheNameFor,
+  isStaleCache,
+  PRECACHE_GLOBAL,
+  precacheBuild,
+  precachedUrlFor,
+  type PrecacheManifest,
+} from "@lib/common/precache.ts";
 
 /**
  * The slivers of the service worker globals used here. The project compiles
@@ -14,18 +37,32 @@ import { parsePushMessage } from "@lib/common/push.ts";
  * WebWorker library alongside it conflicts, so they're declared locally.
  */
 type ExtendableEvent = Event & { waitUntil(promise: Promise<unknown>): void };
-type PushEvent = ExtendableEvent & { data: { json(): unknown } | null };
+type FetchEvent = ExtendableEvent & {
+  request: Request;
+  respondWith(response: Promise<Response>): void;
+};
+/**
+ * `notification` is the notification a Declarative Web Push message proposes,
+ * which the browser shows unless the worker shows another (iOS 18.4+); absent
+ * or `null` where browsers propose none
+ */
+type PushEvent = ExtendableEvent & {
+  data: { json(): unknown } | null;
+  notification?: Notification | null;
+};
 type NotificationEvent = ExtendableEvent & { notification: Notification };
 type WindowClient = {
   url: string;
+  postMessage(message: unknown): void;
   focus(): Promise<WindowClient>;
   navigate(url: string): Promise<WindowClient | null>;
 };
 type ServiceWorkerScope = {
   registration: ServiceWorkerRegistration;
+  location: { origin: string };
   clients: {
     matchAll(
-      options: { type: "window" },
+      options: { type: "window"; includeUncontrolled?: boolean },
     ): Promise<WindowClient[]>;
     openWindow(url: string): Promise<WindowClient | null>;
     claim(): Promise<void>;
@@ -39,24 +76,59 @@ type ServiceWorkerScope = {
     type: "activate",
     listener: (e: ExtendableEvent) => void,
   ): void;
+  addEventListener(type: "fetch", listener: (e: FetchEvent) => void): void;
   addEventListener(type: "push", listener: (e: PushEvent) => void): void;
   addEventListener(
     type: "notificationclick",
     listener: (e: NotificationEvent) => void,
   ): void;
 };
-declare const self: ServiceWorkerScope;
+declare const self:
+  & ServiceWorkerScope
+  & Record<typeof PRECACHE_GLOBAL, PrecacheManifest>;
 
-// A new version takes over right away; there's no cache whose shape could
-// differ between versions
+/** This build's precached files, written ahead of this code by the build */
+const MANIFEST = self[PRECACHE_GLOBAL];
+/** The cache holding this build's precached files */
+const CACHE = cacheNameFor(MANIFEST.buildId);
+
+/**
+ * Precaches this build past the HTTP cache (a shell's URL never changes),
+ * whole or not at all (see `precacheBuild`)
+ */
+const precache = () =>
+  precacheBuild(
+    { caches, fetch: (url) => fetch(url, { cache: "reload" }) },
+    CACHE,
+    [...MANIFEST.shells, ...MANIFEST.assets],
+  );
+
+// A new build takes over at once: its pages reload onto it
+// (`lib/client/serviceWorker.ts`), and the old build's cache goes
 self.addEventListener(
   "install",
-  (event) => event.waitUntil(self.skipWaiting()),
+  (event) => event.waitUntil(precache().then(() => self.skipWaiting())),
 );
-self.addEventListener(
-  "activate",
-  (event) => event.waitUntil(self.clients.claim()),
-);
+self.addEventListener("activate", (event) =>
+  event.waitUntil((async () => {
+    const stale = (await caches.keys()).filter((name) =>
+      isStaleCache(name, MANIFEST.buildId)
+    );
+    await Promise.all(stale.map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })()));
+
+self.addEventListener("fetch", (event) => {
+  const url = precachedUrlFor(event.request, self.location.origin, MANIFEST);
+  if (url === null) return; // The network's, as without a worker
+
+  // Missing from the cache (evicted, say), the network still has it
+  event.respondWith(
+    caches.open(CACHE)
+      .then((cache) => cache.match(url))
+      .then((cached) => cached ?? fetch(event.request)),
+  );
+});
 
 /** The push's JSON, or `null` if it has none or it isn't JSON */
 const readJson = (event: PushEvent): unknown => {
@@ -71,14 +143,19 @@ self.addEventListener("push", (event) => {
   const notification = parsePushMessage(readJson(event));
   if (!notification) return console.warn("Ignoring malformed push", event);
 
-  event.waitUntil(
-    self.registration.showNotification(notification.title, {
-      body: notification.body,
-      tag: notification.tag,
-      icon: "/logos/logo_192.png",
-      data: { navigate: notification.navigate },
-    }),
-  );
+  event.waitUntil(showAndRing({
+    browserShows: event.notification != null,
+    show: () =>
+      self.registration.showNotification(notification.title, {
+        body: notification.body,
+        tag: notification.tag,
+        icon: "/logos/logo_192.png",
+        data: { navigate: notification.navigate },
+      }),
+    // Only the pages this worker controls: the bank's
+    windows: () =>
+      self.clients.matchAll({ type: "window", includeUncontrolled: false }),
+  }));
 });
 
 /** The page a tapped notification opens; the bank if it names none */

@@ -1,24 +1,13 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from "@std/assert";
-import { DatabaseSync } from "node:sqlite";
-import transactionsSql from "../../d1/transactions.sql" with { type: "text" };
-import usersSql from "../../d1/users.sql" with { type: "text" };
+import type { DatabaseSync } from "node:sqlite";
 import type { Statement } from "../streak.ts";
+import { setupDb } from "../testing/d1.ts";
 import { toActivationStatements } from "./activate.ts";
 import { toRevocationStatements } from "./revoke.ts";
 
 const REVOKER_ID = 1;
 const REVOKED_AT = 1_760_000_000;
-
-/** A fresh in-memory copy of the D1 schema */
-const setupDb = () => {
-  const db = new DatabaseSync(":memory:");
-  // D1 enforces foreign keys by default
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(usersSql);
-  db.exec(transactionsSql);
-  return db;
-};
 
 /** Runs statements the way D1's `batch()` does: in order, in one transaction */
 const runBatch = (db: DatabaseSync, statements: Statement[]) => {

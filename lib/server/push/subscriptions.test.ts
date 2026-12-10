@@ -1,11 +1,8 @@
 /// <reference lib="deno.ns" />
-import pushSubscriptionsSql from "@lib/d1/push_subscriptions.sql" with {
-  type: "text",
-};
-import usersSql from "@lib/d1/users.sql" with { type: "text" };
 import { assertEquals, assertInstanceOf } from "@std/assert";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { Statement } from "../streak.ts";
+import { setupDb } from "../testing/d1.ts";
 import {
   parsePushSubscription,
   toForgetStatement,
@@ -31,14 +28,6 @@ const browserJson = (endpoint: string) => ({
 const APPLE = "https://web.push.apple.com/QGuQyavXutnMSDUpWlDu";
 const GOOGLE = "https://fcm.googleapis.com/fcm/send/abc:def";
 
-/** A fresh database with users 1 and 2 (seeded by users.sql) */
-const setupDb = () => {
-  const db = new DatabaseSync(":memory:");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(usersSql);
-  db.exec(pushSubscriptionsSql);
-  return db;
-};
 const run = (db: DatabaseSync, { sql, params }: Statement) =>
   Number(db.prepare(sql).run(...params).changes);
 const all = (db: DatabaseSync, { sql, params }: Statement) =>

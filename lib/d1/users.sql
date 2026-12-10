@@ -21,11 +21,16 @@ CREATE TABLE IF NOT EXISTS users (
 
     -- "Log out everywhere": tokens carry the version they were minted at,
     -- and bumping it voids all of them
-    session_version INTEGER NOT NULL DEFAULT 0
+    session_version INTEGER NOT NULL DEFAULT 0,
+
+    -- Global version (`bank_meta.version`) at which the row last changed,
+    -- stamped by the triggers in versioning.sql: clients sync rows past theirs
+    version INTEGER NOT NULL DEFAULT 0
 );
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_users ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_version ON users(version);
 
 -- Seed initial users
 INSERT INTO users (id, first_name, last_name, created_at, mps, roles, email, referrer)

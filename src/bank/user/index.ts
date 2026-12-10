@@ -1,0 +1,408 @@
+import "@lib/client/offline.ts";
+import { firstSync, subscribe, sync, update } from "@lib/client/bankStore.ts";
+import { renderStreakFlame } from "@lib/client/renderStreakFlame.ts";
+import { replaceProfilePicture } from "@lib/client/replaceProfilePicture.ts";
+import {
+  applyCreated,
+  applyTransactionChange,
+  type BankStore,
+  type HistoryCard,
+  toHistoryCard,
+  userHistory,
+} from "@lib/common/bankStore.ts";
+import { formatWhen } from "@lib/common/formatWhen.ts";
+import { toGravatarUrl } from "@lib/common/gravatar.ts";
+import { toAmountParts } from "@lib/common/mps.ts";
+import { reasonText } from "@lib/common/reason.ts";
+import { hasRole } from "@lib/common/roles.ts";
+import { parseTransactionDirection } from "@lib/common/transactionDirection.ts";
+import { HTMLTemplater, type TemplateElementMapper } from "@md/html-templater";
+import onDomReady from "@md/on-dom-ready";
+import fuzzysort from "fuzzysort";
+import type { TransactionChange } from "@lib/server/transaction/view.ts";
+import BANK_METADATA_RAW from "../meta.json" with { type: "json" };
+import type { CreatedTransaction } from "../api/users/[userId]/transactions/+fn.ts";
+
+/** Adds standard transactions from {@link BANK_METADATA_RAW} to select elements and handles mode toggle */
+onDomReady(() => {
+  const { standardTransactions } = BANK_METADATA_RAW as unknown as BankMetadata;
+
+  /** List of transactions sorted by absolute value */
+  const transactionList = Object.entries(standardTransactions).map((
+    [id, [name, delta]],
+  ) => ({ id, name, delta }));
+  // Sort by absolute delta value
+  transactionList.sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta));
+
+  const transactionToTemplateMapper = (
+    { id, name, delta }: typeof transactionList[number],
+  ): TemplateElementMapper => ({
+    input: { value: `id:${id}` },
+    "[data-type=name]": { textContent: name },
+    // Only losses carry a sign here; the send list would be all pluses
+    "[data-type=sign]": { textContent: delta < 0 ? "-" : "" },
+    "[data-type=amount]": { textContent: toAmountParts(delta).amount },
+  });
+
+  new HTMLTemplater("#send-mps-option-container template").instantiate(
+    transactionList.filter((v) => v.delta > 0).map(transactionToTemplateMapper),
+  );
+
+  new HTMLTemplater("#revoke-mps-option-container template").instantiate(
+    transactionList.filter((v) => v.delta < 0).map(transactionToTemplateMapper),
+  );
+
+  for (const id of ["send-mps-modal", "revoke-mps-modal"]) {
+    const modal = document.getElementById(id)!;
+    const searchInput = modal.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    const olElement = modal.querySelector<HTMLOListElement>("ol")!;
+    const lis = Array.from(olElement.querySelectorAll("li"));
+
+    // Handle search
+    searchInput.addEventListener("input", () => {
+      const search = searchInput.value;
+      const sorted = fuzzysort.go(search, lis, {
+        key: "textContent",
+        all: true,
+      });
+      // Remove all
+      for (const li of lis) li.remove();
+      // Insert in order
+      for (const { obj } of sorted) olElement.appendChild(obj);
+    });
+
+    // Handle custom/standard transaction
+    const customInputs = modal.querySelectorAll<HTMLInputElement>(
+      'input[type=text][name="reason"],[name="delta"]',
+    );
+    // Clear custom values on standard select
+    olElement.addEventListener(
+      "input",
+      () => customInputs.forEach((e) => e.value = ""),
+    );
+    // Clear standard select on custom values
+    customInputs.forEach((e) =>
+      e.addEventListener("input", () => {
+        const checked = olElement.querySelector<HTMLInputElement>(
+          "input:checked",
+        );
+        if (checked) checked.checked = false;
+      })
+    );
+  }
+
+  /** Transaction history tab being viewed, taken from `?direction=` */
+  const direction = parseTransactionDirection(
+    new URLSearchParams(location.search).get("direction"),
+  );
+  document.querySelector(`[data-direction=${direction}]`)
+    ?.setAttribute("aria-current", "page");
+
+  const getElByDatatype = <E extends Element = Element>(dataType: string) =>
+    document.querySelector<E>(`[data-type=${dataType}]`);
+
+  const createBtn = getElByDatatype<HTMLButtonElement>("create-btn")!;
+  const transferBtn = getElByDatatype<HTMLButtonElement>("transfer-btn")!;
+  const modeInput = getElByDatatype<HTMLInputElement>("mode-input")!;
+
+  /**
+   * The user whose page this is, from the URL path
+   * (`/bank/users/<id>`, the trailing slash optional); `NaN` if it names none
+   */
+  const profileUserId = Number(
+    location.pathname.match(/^\/bank\/users\/(\d+)\/?$/)?.[1],
+  );
+  const userApi = `/bank/api/users/${profileUserId}`;
+
+  // Set mode when buttons are clicked
+  // Switching mode makes it a new transaction, like editing a field does
+  const setMode = (mode: "create" | "transfer") => {
+    if (modeInput.value === mode) return;
+    modeInput.value = mode;
+    if (modeInput.form) renewClientKey(modeInput.form);
+  };
+  createBtn.addEventListener("click", () => setMode("create"));
+  transferBtn.addEventListener("click", () => setMode("transfer"));
+
+  /**
+   * Gives `form` a fresh idempotency key, making its next submit a new
+   * transaction rather than a retry of the last one
+   */
+  const renewClientKey = (form: HTMLFormElement) => {
+    const input = form.querySelector<HTMLInputElement>(
+      "input[name=client_key]",
+    );
+    if (input) input.value = crypto.randomUUID();
+  };
+
+  // A created transaction shows at once, with the balances it moved; the
+  // sync then brings whatever else changed
+  const handleFormResponse = (e: Event) => {
+    if (!(e instanceof CustomEvent)) return;
+    const { success, data } = e.detail as {
+      success: boolean;
+      data: CreatedTransaction | null;
+    };
+    if (!success || !data) return;
+    const form = e.target as HTMLFormElement;
+    form.reset();
+    renewClientKey(form);
+    form.closest("dialog")?.close();
+    update((store) => applyCreated(store, data));
+    sync();
+  };
+
+  document.querySelectorAll<HTMLFormElement>(
+    "#send-mps-form, #revoke-mps-form",
+  ).forEach((form) => {
+    form.action = `${userApi}/transactions`;
+    form.addEventListener("form-response", handleFormResponse);
+    renewClientKey(form);
+    // Changing what is submitted makes it a new transaction; resubmitting it
+    // unchanged (e.g. after a lost response) retries the last one. Only
+    // named fields count: searching the list submits nothing
+    const onEdit = (e: Event) => {
+      if ((e.target as HTMLInputElement).name) renewClientKey(form);
+    };
+    form.addEventListener("input", onEdit);
+    form.addEventListener("change", onEdit);
+  });
+
+  // ###########################################
+  // # Transaction history, from the bank copy #
+  // ###########################################
+
+  const container = document.getElementById("transactions-list")!;
+  const transactionTemplater = new HTMLTemplater("#transaction-template");
+
+  /** The template mapping that renders `card` */
+  const toCardTemplate = (
+    { transaction, direction, counterparty, statusText, canVouch, canRevoke }:
+      HistoryCard,
+  ): TemplateElementMapper => {
+    const toSlots = (map: TemplateElementMapper): TemplateElementMapper =>
+      Object.fromEntries(
+        Object.entries(map).map(([k, v]) => [`[data-slot="${k}"]`, v]),
+      );
+
+    return toSlots({
+      date: {
+        textContent: formatWhen(
+          new Date(transaction.created_at * 1000),
+          new Date(),
+        ),
+      },
+      "status-badge": { classList: [`badge-${transaction.status}`] },
+      "status-text": statusText,
+      reason: reasonText(transaction.reason),
+      [direction]: { className: "" },
+      creator: counterparty,
+      delta: {
+        classList: [`text-${transaction.delta >= 0 ? "green" : "red"}-500`],
+      },
+      "delta-sign": toAmountParts(transaction.delta).sign,
+      "delta-amount": toAmountParts(transaction.delta).amount,
+      // Remove actions if nothing can be done
+      ...(!canVouch && !canRevoke && { actions: null }),
+      "btn-vouch": canVouch ? { "data-id": transaction.id + "" } : null,
+      "btn-revoke": canRevoke ? { "data-id": transaction.id + "" } : null,
+    });
+  };
+
+  /** Handle vouch button click */
+  const handleVouch = async (transactionId: number): Promise<void> => {
+    try {
+      const response = await fetch(
+        `/bank/api/transactions/${transactionId}/vouch`,
+        { method: "POST" },
+      );
+
+      if (response.ok) {
+        const change = await response.json<TransactionChange>();
+        update((store) =>
+          applyTransactionChange(store, change, { vouched: true })
+        );
+        sync();
+      } else {
+        const error = await response.json<{ message?: string }>();
+        console.error(error);
+        alert(error.message || "Failed to vouch for transaction");
+      }
+    } catch (error) {
+      console.error("Vouch error:", error);
+      alert("Failed to vouch for transaction");
+    }
+  };
+
+  /** Handle revoke button click */
+  const handleRevoke = async (transactionId: number): Promise<void> => {
+    const reason = prompt("Reason for revocation (optional):");
+    if (reason === null) return; // User cancelled
+
+    try {
+      const formData = new FormData();
+      if (reason) formData.append("reason", reason);
+
+      const response = await fetch(
+        `/bank/api/transactions/${transactionId}/revoke`,
+        { method: "POST", body: formData },
+      );
+
+      if (response.ok) {
+        const change = await response.json<TransactionChange>();
+        update((store) =>
+          applyTransactionChange(store, change, { vouched: false })
+        );
+        sync();
+      } else {
+        const error = await response.json<{ message?: string }>();
+        alert(error.message || "Failed to revoke transaction");
+      }
+    } catch (error) {
+      console.error("Revoke error:", error);
+      alert("Failed to revoke transaction");
+    }
+  };
+
+  /**
+   * Runs `write`, a card button's request, marking `button` `aria-busy`
+   * meanwhile: the page then waits with reloading onto a new build
+   */
+  const whileBusy = async (button: Element, write: () => Promise<void>) => {
+    button.setAttribute("aria-busy", "true");
+    try {
+      await write();
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
+  };
+
+  // Event delegation for vouch/revoke buttons
+  container.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement;
+
+    const buttonType = target.getAttribute("data-slot");
+    if (buttonType === "btn-vouch") {
+      const id = parseInt(target.getAttribute("data-id") || "0", 10);
+      if (id) whileBusy(target, () => handleVouch(id));
+    } else if (buttonType === "btn-revoke") {
+      const id = parseInt(target.getAttribute("data-id") || "0", 10);
+      if (id) whileBusy(target, () => handleRevoke(id));
+    }
+  });
+
+  // ##############################
+  // # Ban / unban control toggle #
+  // ##############################
+
+  const banControls = document.getElementById("ban-controls");
+  const banForm = banControls?.querySelector<HTMLFormElement>(
+    "[data-role=ban-form]",
+  );
+  const unbanForm = banControls?.querySelector<HTMLFormElement>(
+    "[data-role=unban-form]",
+  );
+  const banner = banControls?.querySelector<HTMLElement>(
+    "[data-role=banned-banner]",
+  );
+  if (banForm) banForm.action = `${userApi}/ban`;
+  if (unbanForm) unbanForm.action = `${userApi}/unban`;
+  // The form's own toast says it worked; the sync shows the new state
+  const onBanResponse = (e: Event) => {
+    if (e instanceof CustomEvent && e.detail?.success) sync();
+  };
+  banForm?.addEventListener("form-response", onBanResponse);
+  unbanForm?.addEventListener("form-response", onBanResponse);
+
+  /** Shows whether `owner`, the profile owner, is banned, and the viewer's controls */
+  const showBanControls = (store: BankStore, owner: UiUser) => {
+    if (!banControls) return;
+    const targetIsBanned = owner.banned;
+    const viewerCanBan = hasRole(store.viewer.roles, "ban_users") &&
+      profileUserId !== store.viewer.userId;
+
+    if (banner) banner.hidden = !targetIsBanned;
+    // Non-admins still see the banner so the profile is honest about it
+    banControls.hidden = !viewerCanBan && !targetIsBanned;
+    if (banForm) banForm.hidden = !viewerCanBan || targetIsBanned;
+    if (unbanForm) unbanForm.hidden = !viewerCanBan || !targetIsBanned;
+  };
+
+  const profile = document.getElementById("profile")!;
+  const notFound = document.getElementById("user-not-found")!;
+  const avatar = document.querySelector<HTMLImageElement>("#profile-picture")!;
+  const nameEl = document.getElementById("name")!;
+  const balanceEl = document.getElementById("mps-balance")!;
+  const mpsAmountEl = balanceEl.querySelector<HTMLElement>("[data-mps]")!;
+  /** The dialog headings naming the owner, with `[NAME]` where the name goes */
+  const ownerNamed = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-type=owner-named]"),
+    (el) => ({ el, text: el.textContent ?? "" }),
+  );
+
+  /** Shows `owner`, the profile owner: who they are and what they hold */
+  const showOwner = (owner: UiUser) => {
+    const avatarSrc = toGravatarUrl(owner.gravatarId);
+    // Assigning an equal `src` would refetch it
+    if (avatar.getAttribute("src") !== avatarSrc) avatar.src = avatarSrc;
+    avatar.alt = `${owner.first_name} profile picture`;
+    nameEl.textContent = owner.first_name;
+    mpsAmountEl.dataset.mps = String(owner.mps);
+    mpsAmountEl.textContent = new Intl.NumberFormat().format(owner.mps);
+    for (const { el, text } of ownerNamed) {
+      el.textContent = text.replaceAll("[NAME]", owner.first_name);
+    }
+    // Pair them with the same user's row on the leaderboard (src/bank/index.ts)
+    avatar.style.viewTransitionName = `user-avatar-${owner.gravatarId}`;
+    nameEl.style.viewTransitionName = `user-name-${owner.gravatarId}`;
+    balanceEl.style.viewTransitionName = `user-info-${owner.gravatarId}`;
+  };
+
+  /** Whether a sync has succeeded since loading, so a missing owner doesn't exist */
+  let synced = false;
+  /** The copy last rendered, if any */
+  let latest: BankStore | null = null;
+
+  /** Renders the profile owner from `store`, or says there is no such user */
+  const render = (store: BankStore) => {
+    latest = store;
+    const owner = store.users[profileUserId];
+    profile.hidden = !owner;
+    notFound.hidden = Boolean(owner) || !synced;
+    if (!owner) return;
+
+    const { viewer } = store;
+    // Only creators create; nobody transfers to themselves
+    createBtn.style.display = hasRole(viewer.roles, "create_mt")
+      ? "inline-block"
+      : "none";
+    transferBtn.style.display = profileUserId === viewer.userId ? "none" : "";
+
+    showOwner(owner);
+    showBanControls(store, owner);
+
+    transactionTemplater.clear();
+    const history = userHistory(store, profileUserId, direction);
+    // Instantiating nothing would render one blank card
+    if (history.length > 0) {
+      transactionTemplater.instantiate(
+        history.map((transaction) =>
+          toCardTemplate(toHistoryCard(store, transaction, profileUserId))
+        ),
+      );
+    }
+  };
+
+  subscribe(render);
+  // An unchanged copy isn't rendered again, yet may now prove the owner
+  // missing. Until a sync succeeds, a missing owner shows nothing at all
+  firstSync.then(() => {
+    synced = true;
+    if (latest) render(latest);
+  });
+});
+
+replaceProfilePicture();
+renderStreakFlame();

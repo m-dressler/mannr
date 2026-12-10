@@ -78,6 +78,12 @@
     @apply bg-gray-700 cursor-not-allowed;
   }
 
+  /* Writes while offline (lib/client/offline.ts): buttons with colours of
+     their own keep them, so fading shows they're out of action */
+  button[data-needs-network]:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
   /* 16px text on phones: iOS zooms the page into any smaller input on focus */
   input {
     @apply border border-gray-300 rounded px-3 py-2 text-base sm:text-sm

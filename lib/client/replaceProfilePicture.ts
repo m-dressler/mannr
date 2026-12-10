@@ -1,17 +1,17 @@
 import DOMReadyPromise from "@md/dom-ready-promise";
 import { toGravatarUrl } from "../common/gravatar.ts";
-import { getUserInfo } from "./getUserInfo.ts";
+import { subscribe } from "./bankStore.ts";
 
+/** Shows the viewer's avatar in every `[data-type="profile-picture"]` */
 export const replaceProfilePicture = async () => {
-  const userInfo = await getUserInfo();
-
   await DOMReadyPromise;
 
-  const images = document.querySelectorAll<HTMLImageElement>(
-    '[data-type="profile-picture"]',
-  );
-  if (!images.length) return;
-
-  const gravatarUrl = toGravatarUrl(userInfo.gravatarId);
-  images.forEach((img) => (img.src = gravatarUrl));
+  subscribe(({ viewer }) => {
+    const gravatarUrl = toGravatarUrl(viewer.gravatarId);
+    document.querySelectorAll<HTMLImageElement>(
+      '[data-type="profile-picture"]',
+    ).forEach((img) => {
+      if (img.src !== gravatarUrl) img.src = gravatarUrl;
+    });
+  });
 };

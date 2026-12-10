@@ -1,9 +1,13 @@
 /// <reference lib="deno.ns" />
 import { assertEquals, assertThrows } from "@std/assert";
-import { DatabaseSync } from "node:sqlite";
-import transactionsSql from "../d1/transactions.sql" with { type: "text" };
-import usersSql from "../d1/users.sql" with { type: "text" };
-import { type Statement, toStreakStatements } from "./streak.ts";
+import type { DatabaseSync } from "node:sqlite";
+import { getStreakReward } from "@lib/common/streak.ts";
+import {
+  recordStreakVisit,
+  type Statement,
+  toStreakStatements,
+} from "./streak.ts";
+import { fakeD1, setupDb as setupSchema } from "./testing/d1.ts";
 
 const HOUR = 3_600_000;
 const T = Date.UTC(2026, 9, 7, 20);
@@ -11,11 +15,7 @@ const USER_ID = 2;
 
 /** A fresh in-memory copy of the D1 schema, with a 6-day streak for {@link USER_ID} */
 const setupDb = () => {
-  const db = new DatabaseSync(":memory:");
-  // D1 enforces foreign keys by default
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(usersSql);
-  db.exec(transactionsSql);
+  const db = setupSchema();
   db.prepare("UPDATE users SET streak_days = 6, streak_at = ? WHERE id = ?")
     .run(T, USER_ID);
   return db;
@@ -102,13 +102,27 @@ Deno.test("toStreakStatements: parallel requests from one page load pay out once
   assertEquals(readStreakMints(db).length, 1);
 });
 
+Deno.test("recordStreakVisit: a payout day pays the reward, a raced visit nothing", async () => {
+  const db = setupDb();
+  const { mps } = readUser(db) as { mps: number };
+  const DB = fakeD1(db) as unknown as D1Database;
+  const reward = getStreakReward(next.days);
+
+  // Both requests read the streak before either batch commits
+  const paid = [
+    await recordStreakVisit(DB, USER_ID, prev, next.at),
+    await recordStreakVisit(DB, USER_ID, prev, next.at + 3),
+  ];
+
+  assertEquals(paid, [reward, 0]);
+  assertEquals((readUser(db) as { mps: number }).mps, mps + reward);
+});
+
 Deno.test("toStreakStatements: a failed payout leaves the streak for the next request to retry", () => {
   const db = setupDb();
   const before = readUser(db);
   db.exec("DROP TABLE transactions");
 
-  assertThrows(() =>
-    runBatch(db, toStreakStatements(USER_ID, prev, next, 20))
-  );
+  assertThrows(() => runBatch(db, toStreakStatements(USER_ID, prev, next, 20)));
   assertEquals(readUser(db), before);
 });

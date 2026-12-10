@@ -35,6 +35,16 @@
         <a href="/bank" class="nav-link" data-nav="bank">{bank}</a>
         <slot name="header" />
       </nav>
+      <!-- Shown by bank pages while offline (lib/client/offline.ts) -->
+      <p
+        id="offline-badge"
+        role="status"
+        class="pt-1 text-center text-xs text-main/70"
+        title="{offline.hint}"
+        data-label="{offline.label}"
+        data-as-of="{offline.as_of, when: [WHEN]}"
+        hidden
+      ></p>
     </header>
     <main>
       <slot />

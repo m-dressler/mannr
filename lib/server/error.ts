@@ -13,67 +13,31 @@ export class ApiError extends Error {
 }
 
 /**
- * Creates an appropriate error response based on the request type
- * - For API requests (Accept: application/json): Returns JSON error
- * - For form submissions: Redirects with error toast
+ * The JSON answer to `error`: an {@link ApiError}'s status and message,
+ * with its toast key as `X-Toast` for the page to show; `500` for any
+ * other error. Always JSON, whatever the request accepts: every caller is
+ * under `/bank/api/`, where redirecting back to the request's URL (the old
+ * post/redirect/get for forms without scripts) would land on the API.
  *
  * Note: Error toast keys must be defined in the page's language file with data-type="error"
  */
-export const createErrorResponse = (
-  error: ApiError | Error,
-  request: Request,
-): Response => {
+export const createErrorResponse = (error: ApiError | Error): Response => {
   const status = error instanceof ApiError ? error.status : 500;
-  const message = error.message;
-
-  // Check if this is an API request (JSON expected)
-  const acceptsJson = request.headers.get("Accept")?.includes(
-    "application/json",
-  );
-
-  /** Extracted key to toast with if it's an {@link ApiError} */
-  const toastKey = error instanceof ApiError && error.toastKey
-    ? error.toastKey
-    : undefined;
-
-  // API request - return JSON with toast in header
-  if (acceptsJson) {
-    const headers = toastKey ? { "X-Toast": toastKey } : void 0;
-    return Response.json({ message }, { status, headers });
-  }
-
-  // Form submission - redirect with toast using PRG pattern
-  // The toast key should correspond to a <data name="key" data-type="error"> element
-  const url = new URL(request.url);
-  if (toastKey) url.searchParams.set("toast", toastKey);
-
-  return Response.redirect(url, 303);
+  const toastKey = error instanceof ApiError ? error.toastKey : undefined;
+  const headers = toastKey ? { "X-Toast": toastKey } : undefined;
+  return Response.json({ message: error.message }, { status, headers });
 };
 
 /**
- * Creates an appropriate success response based on the request type
- * - For API requests (Accept: application/json): Returns JSON with data
- * - For form submissions: Redirects with success toast
+ * The JSON answer carrying `data`, with `toastKey`, if any, as `X-Toast`
+ * for the page to show. Always JSON, as {@link createErrorResponse} is.
  */
 export const createSuccessResponse = (
-  request: Request,
   data?: Record<string, unknown>,
   toastKey?: string,
 ): Response => {
-  const acceptsJson = request.headers.get("Accept")?.includes(
-    "application/json",
-  );
-
-  // API request - return JSON with toast in header
-  if (acceptsJson) {
-    const headers = toastKey ? { "X-Toast": toastKey } : void 0;
-    return Response.json(data, { headers });
-  }
-
-  // Form submission - redirect with toast using PRG pattern
-  const url = new URL(request.url);
-  if (toastKey) url.searchParams.set("toast", toastKey);
-  return Response.redirect(url, 303);
+  const headers = toastKey ? { "X-Toast": toastKey } : undefined;
+  return Response.json(data, { headers });
 };
 
 /**
@@ -97,7 +61,7 @@ export const forwardErrors = <
     try {
       return await fn(context);
     } catch (error) {
-      return createErrorResponse(error as Error, context.request);
+      return createErrorResponse(error as Error);
     }
   };
 };
