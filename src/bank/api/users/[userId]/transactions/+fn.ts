@@ -74,14 +74,6 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
   if (recipientUser instanceof Error) {
     throw new ApiError(recipientUser.message, 404, "user_not_found");
   }
-  // Banned users take no part in the bank: no gain or penalty for them
-  if (recipientUser.banned_at !== null) {
-    throw new ApiError(
-      "This user is banned and can't take part in transactions",
-      403,
-      "user_banned",
-    );
-  }
 
   const body = await ctx.request.formData();
   const reason = body.get("reason");
@@ -265,6 +257,16 @@ export const onRequestPost = forwardErrors<Env, "userId", BankData>(async (
       toBalancesStatement(affectedUserIds(existing)),
     ).all<Balance>();
     return respond(existing, balances);
+  }
+
+  // Banned users take no part in the bank: no gain or penalty for them. A
+  // retry of what was created before the ban is answered above
+  if (recipientUser.banned_at !== null) {
+    throw new ApiError(
+      "This user is banned and can't take part in transactions",
+      403,
+      "recipient_banned",
+    );
   }
 
   // The money moves and the outcome is read back in one transaction

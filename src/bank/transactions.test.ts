@@ -374,11 +374,33 @@ Deno.test("create: nothing is created on a banned user's page", async () => {
       response.status,
       response.headers.get("X-Toast"),
     ]),
-    Array(4).fill([403, "user_banned"]),
+    Array(4).fill([403, "recipient_banned"]),
   );
   assertEquals(createdCount(db), 0);
   assertEquals(balanceOf(db, ADMIN.userId).mps, 100);
   assertEquals(balanceOf(db, SELINA.userId).mps, 100);
+});
+
+Deno.test("create: a retry after the recipient was banned answers what the first created", async () => {
+  // The answer to the first submit was lost; the transaction stands
+  using _time = new FakeTime(NOW);
+  const { db, env } = setup();
+  setBalance(db, ADMIN.userId, 100);
+  const fields = {
+    mode: "transfer",
+    reason: "Gift",
+    delta: "10",
+    client_key: "before-ban",
+  };
+  const first = await postCreate(env, ADMIN, SELINA.userId, fields);
+  db.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
+    .run(NOW, SELINA.userId);
+
+  const retry = await postCreate(env, ADMIN, SELINA.userId, fields);
+
+  assertEquals(first.response.status, 200);
+  assertEquals(retry.response.status, 200);
+  assertEquals(createdCount(db), 1);
 });
 
 /** Creates a pending mint of 40 to Selina by the admin, one vouch short */
