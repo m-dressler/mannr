@@ -267,22 +267,34 @@ onDomReady(() => {
   };
 
   /**
-   * Runs `write`, a card button's request, with `button` disabled and
-   * marked `aria-busy` meanwhile: a second click sends nothing, and the
-   * page waits with reloading onto a new build
+   * The transactions a card button's request is under way for. Kept by id,
+   * not on the button: a sync meanwhile renders the cards anew, with fresh
+   * buttons for the same transaction
+   */
+  const busyIds = new Set<number>();
+
+  /**
+   * Runs `write`, a card button's request on transaction `id`, unless one
+   * is under way for it already: a second click, on the same button or on
+   * one rendered since, sends nothing. Meanwhile `button` is disabled and
+   * the history marked `aria-busy`, so the page waits with reloading onto
+   * a new build.
    */
   const whileBusy = async (
+    id: number,
     button: HTMLButtonElement,
     write: () => Promise<void>,
   ) => {
-    if (button.disabled) return;
+    if (busyIds.has(id)) return;
+    busyIds.add(id);
     button.disabled = true;
-    button.setAttribute("aria-busy", "true");
+    container.setAttribute("aria-busy", "true");
     try {
       await write();
     } finally {
+      busyIds.delete(id);
       button.disabled = false;
-      button.removeAttribute("aria-busy");
+      if (busyIds.size === 0) container.removeAttribute("aria-busy");
     }
   };
 
@@ -294,10 +306,10 @@ onDomReady(() => {
     const buttonType = target.getAttribute("data-slot");
     if (buttonType === "btn-vouch") {
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
-      if (id) whileBusy(target, () => handleVouch(id));
+      if (id) whileBusy(id, target, () => handleVouch(id));
     } else if (buttonType === "btn-revoke") {
       const id = parseInt(target.getAttribute("data-id") || "0", 10);
-      if (id) whileBusy(target, () => handleRevoke(id));
+      if (id) whileBusy(id, target, () => handleRevoke(id));
     }
   });
 
